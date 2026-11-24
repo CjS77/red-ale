@@ -3,14 +3,14 @@
 # mounted), `red-ale mcp` must answer `initialize` and `tools/list`. Run by the release workflow before the image is
 # pushed, and by hand against any local tag.
 #
-# Usage: scripts/image-smoke-test.sh <image> [extra `red-ale mcp` arguments]
+# Usage: scripts/image-smoke-test.sh <image> [red-ale arguments to put before `mcp`, such as --config /tmp/c.json]
 #
 # The MCP stdio transport is one JSON-RPC message per line; red-ale exits when its standard input closes.
 
 set -eu
 
 if [ $# -lt 1 ]; then
-    echo "usage: $0 <image> [mcp arguments]" >&2
+    echo "usage: $0 <image> [red-ale arguments before mcp]" >&2
     exit 2
 fi
 image=$1
@@ -21,7 +21,7 @@ out=$(
         '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"image-smoke-test","version":"0"}}}' \
         '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
         '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' |
-        timeout 60 docker run -i --rm --network none "$image" mcp "$@"
+        timeout 60 docker run -i --rm --network none "$image" "$@" mcp
 )
 
 server=$(printf '%s\n' "$out" | jq -r 'select(.id == 1) | .result.serverInfo.name // empty')

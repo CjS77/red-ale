@@ -28,6 +28,9 @@ Every red-ale process reads one Configuration file:
 | `--config <file>` | That file, for this process |
 | `--no-config` | Memory only, for this process: nothing is read or written |
 
+Either option may come before the command or after it: `red-ale --config <file> mcp` and
+`red-ale mcp --config <file>` are the same, and giving one in both places is refused.
+
 The file is read at every use, so a change made by hand or by another process takes effect at once. A change takes a lock
 on `<file>.lock` while it reads and rewrites the file, so two processes do not lose each other's changes; the file is
 written whole and renamed into place, and readable by its owner only.

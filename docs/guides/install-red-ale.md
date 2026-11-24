@@ -2,7 +2,7 @@
 ---
 id: guide/install-red-ale
 title: Install red-ale
-summary: Install red-ale with the installer script, build it from source, or run the container image from GHCR, pinned by digest, with your books folder mounted and its Configuration file beside them.
+summary: Install red-ale with the installer script, build it from source, or run the container image from GHCR, pinned by digest, with a folder of books mounted and the Configuration file kept in it.
 related: guide/configure-red-ale, concept/configuration, concept/dates-and-time-zones, concept/books-and-files, method/book.open
 ---
 red-ale is one program, `red-ale`, for Linux and macOS on x86_64 and aarch64. There are three ways to get it.
@@ -33,8 +33,8 @@ cargo install --path crates/red-ale
 Each release publishes an image for Linux, `linux/amd64` and `linux/arm64`, as `ghcr.io/cjs77/red-ale:<version>`.
 Its release notes give the image's digest. Pin that digest rather than the version tag: the digest names exactly the
 image you checked, and upgrading is then a change of digest in your configuration. The image holds only the static
-`red-ale` binary, on a base with no shell. Its entrypoint is `red-ale`, so the command line is a red-ale
-subcommand.
+`red-ale` binary, on a base with no shell. Its entrypoint is `red-ale`, so what follows the image is red-ale's own
+command line.
 
 An agent harness starts it as an MCP server over standard input and output like this:
 
@@ -42,9 +42,9 @@ An agent harness starts it as an MCP server over standard input and output like 
 docker run -i --rm --network none \
     --user "$(id -u):$(id -g)" \
     -e TZ=Europe/London \
-    -v "$HOME/books:/books" \
+    -v "$HOME/books:/data" \
     ghcr.io/cjs77/red-ale@sha256:<digest> \
-    mcp --config /books/red-ale.json
+    --config /data/red-ale.json mcp
 ```
 
 Each option matters:
@@ -56,11 +56,12 @@ Each option matters:
 - `-e TZ=…`: red-ale reads the local time zone as GnuCash does ([Dates and time zones](concept/dates-and-time-zones)),
   and a container's is UTC unless you say otherwise. Give the zone of the machine where you run GnuCash, so both agree
   on every date. The image carries the time zone database.
-- `-v …:/books` mounts your books. Inside the container, open them by their path there:
-  [book.open](method/book.open) with `{"path": "/books/home.gnucash"}`.
-- `--config /books/red-ale.json` keeps the Configuration ([Configure red-ale](guide/configure-red-ale)) beside your
-  books, so it outlives the container. Without it, red-ale uses `~/.config/red-ale/config.json` inside the container,
-  which `--rm` throws away. `--no-config` keeps the Configuration in memory on purpose.
+- `-v …:/data` mounts your books. Inside the container, open them by their path there:
+  [book.open](method/book.open) with `{"path": "/data/home.gnucash"}`.
+- `--config /data/red-ale.json` keeps the Configuration ([Configure red-ale](guide/configure-red-ale)) beside your
+  books, so it outlives the container. It may come before the command, as here, or after it, but not both. Without
+  it, red-ale uses `~/.config/red-ale/config.json` inside the container, which `--rm` throws away. `--no-config` keeps
+  the Configuration in memory on purpose.
 
 `red-ale setup` does not apply to the image: give your harness the `docker` command above as its MCP server's
 command.
@@ -73,5 +74,5 @@ Each image carries a provenance attestation tying it to the release workflow tha
 gh attestation verify oci://ghcr.io/cjs77/red-ale:<version> -R CjS77/red-ale
 ```
 
-`scripts/image-smoke-test.sh <image>` in red-ale's repository runs the image as above, without a mount, and checks that
-`red-ale mcp` answers MCP's `initialize` and `tools/list`.
+`scripts/image-smoke-test.sh <image> [--config /tmp/c.json]` in red-ale's repository runs the image as above, without a
+mount, and checks that `red-ale mcp` answers MCP's `initialize` and `tools/list`.

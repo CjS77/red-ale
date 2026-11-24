@@ -12,6 +12,8 @@ and red-ale uses [Semantic Versioning](https://semver.org). The JSON-RPC API has
   with its digest in the release notes and a provenance attestation. It holds the static binary on a distroless base,
   runs as a non-root user, and starts `red-ale mcp` under `docker run -i --rm --network none`. The Manual's new
   Install red-ale guide (`guide/install-red-ale`) covers it and the other ways to install.
+- `--config <file>` and `--no-config` may come before the command as well as after it: `red-ale --config <file> mcp`.
+  Giving one in both places, or before a command that uses no Configuration, is refused.
 
 ## 0.6.3 - 2026-10-30
 

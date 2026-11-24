@@ -200,7 +200,7 @@ jobs:
         run: |
           docker buildx build --platform linux/amd64 --load -t red-ale:smoke -f docker/Dockerfile context
           scripts/image-smoke-test.sh red-ale:smoke
-          scripts/image-smoke-test.sh red-ale:smoke --config /books/red-ale.json
+          scripts/image-smoke-test.sh red-ale:smoke --config /tmp/c.json
 
       - name: Push to GHCR
         id: push

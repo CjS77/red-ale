@@ -33,6 +33,8 @@ use serde_json::{Value, json};
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    #[command(flatten)]
+    config: ConfigArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -63,6 +65,15 @@ struct SettingsArgs {
     /// Never delete backups or old journals.
     #[arg(long)]
     keep_backups_forever: bool,
+    #[command(flatten)]
+    config: ConfigArgs,
+}
+
+/// Which Configuration file a process uses. Taken after serve, mcp or exec, or before the command
+/// (`red-ale --config <file> mcp`), where a container's fixed arguments put it. Not a global argument: `setup` has a
+/// `--config` of its own, naming the file its entries pass on.
+#[derive(Debug, Args)]
+struct ConfigArgs {
     /// red-ale's Configuration file (JSON), holding settings such as the accounting period. Without it, the default
     /// file every red-ale process shares (~/.config/red-ale/config.json on Linux).
     #[arg(long, conflicts_with = "no_config")]
@@ -72,22 +83,23 @@ struct SettingsArgs {
     no_config: bool,
 }
 
-impl SettingsArgs {
-    fn settings(&self) -> Result<Settings> {
-        let retention = match (self.keep_backups_forever, self.retention_days) {
-            (true, _) => Retention::Forever,
-            (false, 0) => Retention::Never,
-            (false, days) => Retention::Days(days),
-        };
-        Ok(Settings {
-            retention,
-            config: self.config_store()?,
-            ..Settings::default()
-        })
+impl ConfigArgs {
+    fn given(&self) -> bool {
+        self.config.is_some() || self.no_config
+    }
+
+    /// The one of `self` (after the command) and `outer` (before it) that was given. Both is refused, so neither
+    /// position silently wins.
+    fn or_outer<'a>(&'a self, outer: &'a ConfigArgs) -> Result<&'a ConfigArgs> {
+        match (self.given(), outer.given()) {
+            (true, true) => bail!("give --config or --no-config once, before the command or after it"),
+            (false, true) => Ok(outer),
+            _ => Ok(self),
+        }
     }
 
     /// `--no-config`: memory; `--config <file>`: that file; neither: the default file (`design/api/configuration.md`).
-    fn config_store(&self) -> Result<ConfigStore> {
+    fn store(&self) -> Result<ConfigStore> {
         if self.no_config {
             return Ok(ConfigStore::in_memory());
         }
@@ -96,6 +108,22 @@ impl SettingsArgs {
             anyhow::anyhow!(
                 "no home directory to keep the Configuration in (HOME, or APPDATA on Windows); give --config <file> or --no-config"
             )
+        })
+    }
+}
+
+impl SettingsArgs {
+    /// The settings, with the Configuration from `--config`/`--no-config` here or, failing that, `outer`'s.
+    fn settings(&self, outer: &ConfigArgs) -> Result<Settings> {
+        let retention = match (self.keep_backups_forever, self.retention_days) {
+            (true, _) => Retention::Forever,
+            (false, 0) => Retention::Never,
+            (false, days) => Retention::Days(days),
+        };
+        Ok(Settings {
+            retention,
+            config: self.config.or_outer(outer)?.store()?,
+            ..Settings::default()
         })
     }
 }
@@ -320,11 +348,13 @@ impl From<Option<RpcError>> for Ended {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let config = &cli.config;
     let outcome = match cli.command {
-        Command::Serve(args) => serve(&args).map(Ended::from),
-        Command::Mcp(args) => mcp(&args).map(Ended::from),
+        Command::Serve(args) => serve(&args, config).map(Ended::from),
+        Command::Mcp(args) => mcp(&args, config).map(Ended::from),
+        Command::Exec(args) => exec(&args, config),
+        _ if config.given() => Err(anyhow::anyhow!("--config and --no-config go with serve, mcp and exec")),
         Command::Call(args) => call(&args).map(Ended::from),
-        Command::Exec(args) => exec(&args),
         Command::Methods => methods().map(|()| Ended::Done),
         Command::Schema => print_json(&Dispatcher::new(Settings::default()).schema()).map(|()| Ended::Done),
         Command::Setup(args) => setup::run(&args).map(Ended::Status),
@@ -397,8 +427,8 @@ fn methods() -> Result<()> {
 }
 
 /// A dispatcher for a server, with `book` opened in it if given. Reports go to standard error, never standard output.
-fn server_dispatcher(settings: &SettingsArgs, book: Option<&str>, read_only: bool) -> Result<Arc<Mutex<Dispatcher>>> {
-    let mut dispatcher = Dispatcher::new(settings.settings()?);
+fn server_dispatcher(settings: Settings, book: Option<&str>, read_only: bool) -> Result<Arc<Mutex<Dispatcher>>> {
+    let mut dispatcher = Dispatcher::new(settings);
     if let Some(book) = book {
         let info = dispatcher
             .call("book.open", json!({ "path": book, "readOnly": read_only }))
@@ -409,10 +439,13 @@ fn server_dispatcher(settings: &SettingsArgs, book: Option<&str>, read_only: boo
 }
 
 /// Run the server until interrupted. An RPC error is never returned from here, so `Ok(None)` on success.
-fn serve(args: &ServeArgs) -> Result<Option<RpcError>> {
-    let config = args.settings.settings()?.config;
-    let limits = (config.jsonrpc_max_request_bytes()?, config.jsonrpc_max_response_bytes()?);
-    let dispatcher = server_dispatcher(&args.settings, args.book.as_deref(), args.read_only)?;
+fn serve(args: &ServeArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
+    let settings = args.settings.settings(config)?;
+    let limits = (
+        settings.config.jsonrpc_max_request_bytes()?,
+        settings.config.jsonrpc_max_response_bytes()?,
+    );
+    let dispatcher = server_dispatcher(settings, args.book.as_deref(), args.read_only)?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
         let (addr, handle) = red_ale_rpc::server::serve(dispatcher.clone(), args.listen, limits).await?;
@@ -428,9 +461,10 @@ fn serve(args: &ServeArgs) -> Result<Option<RpcError>> {
 
 /// Serve MCP on standard input and output until the client closes standard input or a signal arrives, then close
 /// the book as `serve` does. Standard output carries the protocol only.
-fn mcp(args: &McpArgs) -> Result<Option<RpcError>> {
-    let max_request_bytes = args.settings.settings()?.config.mcp_max_request_bytes()?;
-    let dispatcher = server_dispatcher(&args.settings, args.book.as_deref(), args.read_only)?;
+fn mcp(args: &McpArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
+    let settings = args.settings.settings(config)?;
+    let max_request_bytes = settings.config.mcp_max_request_bytes()?;
+    let dispatcher = server_dispatcher(settings, args.book.as_deref(), args.read_only)?;
     let runtime = tokio::runtime::Runtime::new()?;
     let outcome = runtime.block_on(async {
         tokio::select! {
@@ -525,7 +559,7 @@ fn call(args: &CallArgs) -> Result<Option<RpcError>> {
     }
 }
 
-fn exec(args: &ExecArgs) -> Result<Ended> {
+fn exec(args: &ExecArgs, config: &ConfigArgs) -> Result<Ended> {
     if args.script.is_some() && (args.output.output.is_some() || !args.input.files.is_empty()) {
         bail!("--output and --file go with one method; they do not combine with --script");
     }
@@ -534,7 +568,7 @@ fn exec(args: &ExecArgs) -> Result<Ended> {
         (None, Some(method)) => vec![(method.clone(), args.input.fill(method, params::parse(&args.params)?)?)],
         (None, None) => bail!("give a method or --script"),
     };
-    let mut d = Dispatcher::new(args.settings.settings()?);
+    let mut d = Dispatcher::new(args.settings.settings(config)?);
     if let Err(e) = open_book(&mut d, args) {
         return Ok(Ended::Failed(e));
     }

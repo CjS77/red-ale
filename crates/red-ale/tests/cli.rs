@@ -732,6 +732,75 @@ fn exec_changes_the_configuration_with_no_book() {
     );
 }
 
+/// A container image's fixed arguments put `--config` before the command: `red-ale --config <file> mcp`.
+#[test]
+fn the_configuration_file_may_be_given_before_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("red-ale.json").display().to_string();
+    let out = run(&["--config", &config, "exec", "config.set", r#"changes:={"quotes.network": true}"#]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = run(&["exec", "--config", &config, "config.get", "path=quotes.network"]);
+    assert_eq!(
+        json(&out.stdout)["value"],
+        true,
+        "the file given before the command was the one written"
+    );
+    let out = run(&["--no-config", "exec", "config.get", "path=quotes.network"]);
+    assert_eq!(json(&out.stdout)["value"], false);
+}
+
+#[test]
+fn the_configuration_file_is_given_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("red-ale.json").display().to_string();
+    let out = run(&["--config", &config, "exec", "--no-config", "config.get"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("once"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = run(&["--config", &config, "methods"]);
+    assert!(!out.status.success(), "methods uses no Configuration");
+    assert!(!dir.path().join("red-ale.json").exists());
+}
+
+/// What a container runs: no home directory, the Configuration file named before the command.
+#[cfg(unix)]
+#[test]
+fn mcp_starts_with_no_home_given_a_configuration_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("red-ale.json").display().to_string();
+    let mut child = Command::new(BIN)
+        .env_clear()
+        .args(["--config", &config, "mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "cli-test", "version": "0"}}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+    ];
+    let mut stdin = child.stdin.take().unwrap();
+    requests.iter().for_each(|r| writeln!(stdin, "{r}").unwrap());
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let answers: Vec<Value> = out.stdout.lines().map(|l| json(l.unwrap().as_bytes())).collect();
+    let answer = |id: u64| {
+        answers
+            .iter()
+            .find(|a| a["id"] == id)
+            .unwrap_or_else(|| panic!("no answer {id}: {answers:?}"))
+    };
+    assert_eq!(answer(1)["result"]["serverInfo"]["name"], "red-ale");
+    assert!(!answer(2)["result"]["tools"].as_array().unwrap().is_empty());
+}
+
 #[test]
 fn call_changes_the_configuration_of_a_running_server() {
     let dir = tempfile::tempdir().unwrap();

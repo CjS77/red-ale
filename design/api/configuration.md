@@ -16,7 +16,9 @@ Every red-ale process (`exec`, `serve`, `mcp`) keeps its settings in one Configu
 | `--config <file>` | `<file>`, for this process |
 | `--no-config` | Memory, for this process only: no file is read or written |
 
-`--config` and `--no-config` together are refused. The default file is:
+`--config` and `--no-config` together are refused. Either may come after `serve`, `mcp` or `exec`, or before the
+command (`red-ale --config <file> mcp`, as a container image's fixed arguments put it), but only once; before a
+command that uses no Configuration it is refused. The default file is:
 
 | OS | Default Configuration file |
 |---|---|

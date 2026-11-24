@@ -22,10 +22,10 @@ COPY LICENSE /usr/share/doc/red-ale/LICENSE
 
 # red-ale refuses to start without a home for its default Configuration file. Docker derives HOME from /etc/passwd,
 # which has no entry for a `--user` given on the command line; setting it here keeps a bare `docker run <image> mcp`
-# working for any user. Callers that keep their settings beside their books pass `--config /books/red-ale.json`.
+# working for any user. Callers that keep their settings beside their books mount a folder and pass
+# `--config /data/red-ale.json` before the command.
 ENV HOME=/home/nonroot
 USER 65532:65532
-WORKDIR /books
 
 ENTRYPOINT ["/usr/local/bin/red-ale"]
 CMD ["--help"]
