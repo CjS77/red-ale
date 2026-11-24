@@ -72,8 +72,8 @@ releases an idle book (below).
 
 A server that keeps a book open holds its lock for as long as it runs, so GnuCash, or another red-ale such as a
 scheduled job, is refused with [`book-locked`](error/book-locked) meanwhile. Start `red-ale mcp` or `red-ale serve`
-with `--release-after <duration>` (a whole number with `s`, `m` or `h`: `90s`, `10m`, `2h`) to let an idle book go.
-It is off by default.
+with `--release-after <duration>` (a whole number with `s`, `m` or `h`: `90s`, `10m`, `2h`; at most 30 days, `720h`)
+to let an idle book go. It is off by default.
 
 - **Release.** When no call has arrived for that long and a book is open for writing, red-ale saves it if it has
   unsaved changes, closes it, releases the lock, and remembers it. A read-only book holds no lock and stays open, and

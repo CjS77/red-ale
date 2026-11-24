@@ -129,6 +129,16 @@ impl SettingsArgs {
     }
 }
 
+// `--release-after`, shared by `serve` and `mcp`.
+#[derive(Debug, Args)]
+struct IdleArgs {
+    /// After this long with no call, save the open book if it has unsaved changes, close it and release its lock;
+    /// the next call that needs a book reopens it. A number with a unit: `90s`, `10m`, `2h`; at most 30 days
+    /// (`720h`). Off by default.
+    #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
+    release_after: Option<Duration>,
+}
+
 #[derive(Debug, Args)]
 struct ServeArgs {
     /// Address to listen on. Keep it on localhost: the API has no authentication.
@@ -140,10 +150,8 @@ struct ServeArgs {
     /// Open the book read-only.
     #[arg(long, requires = "book")]
     read_only: bool,
-    /// After this long with no call, save the open book if it has unsaved changes, close it and release its lock;
-    /// the next call that needs a book reopens it. A number with a unit: `90s`, `10m`, `2h`. Off by default.
-    #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
-    release_after: Option<Duration>,
+    #[command(flatten)]
+    idle: IdleArgs,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -160,10 +168,8 @@ struct McpArgs {
     /// Page ID (about 60 words at most), or `short`, the summary only, for clients short of context.
     #[arg(long, value_enum, default_value_t = ToolDescriptionsArg::Full)]
     tool_descriptions: ToolDescriptionsArg,
-    /// After this long with no call, save the open book if it has unsaved changes, close it and release its lock;
-    /// the next call that needs a book reopens it. A number with a unit: `90s`, `10m`, `2h`. Off by default.
-    #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
-    release_after: Option<Duration>,
+    #[command(flatten)]
+    idle: IdleArgs,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -457,21 +463,30 @@ fn release_when_idle(dispatcher: &Arc<Mutex<Dispatcher>>, after: Option<Duration
     red_ale_rpc::idle::release_when_idle(dispatcher, after, report).context("starting idle release")
 }
 
-/// A `--release-after` duration: a whole number of seconds (`s`), minutes (`m`) or hours (`h`), more than zero.
+/// The longest `--release-after`: 30 days. Longer would never fall due in practice, and keeps the deadline well
+/// inside the clock's range.
+const MAX_RELEASE_AFTER: Duration = Duration::from_hours(720);
+
+/// A `--release-after` duration: a whole number of seconds (`s`), minutes (`m`) or hours (`h`), more than zero and at
+/// most [`MAX_RELEASE_AFTER`].
 fn parse_duration(text: &str) -> Result<Duration, String> {
     let split = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
     let (number, unit) = text.split_at(split);
-    let number: u64 = number.parse().map_err(|_| format!("{text:?} does not start with a whole number"))?;
-    let seconds = match unit {
-        "s" => Some(number),
-        "m" => number.checked_mul(60),
-        "h" => number.checked_mul(3600),
+    if number.is_empty() {
+        return Err(format!("{text:?} does not start with a whole number"));
+    }
+    let unit_seconds = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
         _ => return Err(format!("{text:?} needs a unit: s, m or h, as in 10m")),
     };
-    match seconds {
-        Some(0) => Err("the duration must be more than zero".to_owned()),
-        Some(s) => Ok(Duration::from_secs(s)),
-        None => Err(format!("{text:?} is too long")),
+    // `number` is all digits, so a parse failure means it is too large for `u64`.
+    let seconds = number.parse::<u64>().ok().and_then(|n| n.checked_mul(unit_seconds));
+    match seconds.map(Duration::from_secs) {
+        Some(Duration::ZERO) => Err("the duration must be more than zero".to_owned()),
+        Some(duration) if duration <= MAX_RELEASE_AFTER => Ok(duration),
+        _ => Err(format!("{text:?} is too long: the most is 30 days (720h)")),
     }
 }
 
@@ -483,7 +498,7 @@ fn serve(args: &ServeArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
         settings.config.jsonrpc_max_response_bytes()?,
     );
     let dispatcher = server_dispatcher(settings, args.book.as_deref(), args.read_only)?;
-    release_when_idle(&dispatcher, args.release_after)?;
+    release_when_idle(&dispatcher, args.idle.release_after)?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
         let (addr, handle) = red_ale_rpc::server::serve(dispatcher.clone(), args.listen, limits).await?;
@@ -503,7 +518,7 @@ fn mcp(args: &McpArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
     let settings = args.settings.settings(config)?;
     let max_request_bytes = settings.config.mcp_max_request_bytes()?;
     let dispatcher = server_dispatcher(settings, args.book.as_deref(), args.read_only)?;
-    release_when_idle(&dispatcher, args.release_after)?;
+    release_when_idle(&dispatcher, args.idle.release_after)?;
     let runtime = tokio::runtime::Runtime::new()?;
     let outcome = runtime.block_on(async {
         tokio::select! {

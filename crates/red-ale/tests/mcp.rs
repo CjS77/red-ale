@@ -232,11 +232,39 @@ fn release_after_frees_the_lock_when_idle_and_the_next_call_reopens_the_book() {
 
 #[test]
 fn release_after_needs_a_unit_and_more_than_zero() {
-    ["0s", "10", "5d"].into_iter().for_each(|duration| {
+    [
+        ("0s", "more than zero"),
+        ("10", "needs a unit"),
+        ("5d", "needs a unit"),
+        ("h", "does not start with a whole number"),
+        ("721h", "too long"),
+        ("2592001s", "too long"),
+        ("18446744073709551615s", "too long"),
+        ("18446744073709551616s", "too long"),
+    ]
+    .into_iter()
+    .for_each(|(duration, why)| {
         let out = red_ale()
             .args(["mcp", "--no-config", "--release-after", duration])
             .output()
             .unwrap();
         assert!(!out.status.success(), "{duration} is refused");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(why), "{duration}: {stderr}");
+    });
+}
+
+#[test]
+fn release_after_accepts_up_to_thirty_days() {
+    ["720h", "43200m", "2592000s"].into_iter().for_each(|duration| {
+        let out = red_ale()
+            .args(["mcp", "--no-config", "--release-after", duration])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        // With no client on standard input the server stops at the handshake, after the arguments were accepted.
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("invalid value"), "{duration}: {stderr}");
+        assert!(stderr.contains("starting the MCP session"), "{duration}: {stderr}");
     });
 }

@@ -221,3 +221,16 @@ fn the_idle_thread_releases_the_book() {
     assert!(!lock_file.exists());
     drop(s.dir);
 }
+
+#[test]
+fn an_idle_period_past_the_clock_never_releases_and_does_not_panic() {
+    let s = Server::new();
+    let lock_file = s.lock_file();
+    let d = Arc::new(Mutex::new(s.d));
+    release_when_idle(&d, Duration::MAX, Arc::new(|_: &IdleEvent| ())).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!d.is_poisoned(), "the idle thread did not panic holding the dispatcher");
+    assert!(s.events.lock().unwrap().is_empty());
+    assert!(lock_file.exists());
+    drop(s.dir);
+}

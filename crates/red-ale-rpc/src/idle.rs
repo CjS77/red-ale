@@ -141,9 +141,9 @@ impl Dispatcher {
         self.context().idle_report = Some(report);
     }
 
-    /// When the book is next due for release: `after` from the last call.
-    fn release_due(&mut self, after: Duration) -> Instant {
-        self.context().idle_since + after
+    /// When the book is next due for release: `after` from the last call, or `None` past the clock's range.
+    fn release_due(&mut self, after: Duration) -> Option<Instant> {
+        self.context().idle_since.checked_add(after)
     }
 }
 
@@ -162,13 +162,14 @@ pub fn release_when_idle(dispatcher: &Arc<Mutex<Dispatcher>>, after: Duration, r
         .map(drop)
 }
 
-/// Release the book if it is due, and how long to sleep before looking again; `None` once the dispatcher is gone.
+/// Release the book if it is due, and how long to sleep before looking again; `None` once the dispatcher is gone, or
+/// when release could never fall due because `after` reaches past the clock's range.
 fn next_wait(dispatcher: &Weak<Mutex<Dispatcher>>, after: Duration) -> Option<Duration> {
     let dispatcher = dispatcher.upgrade()?;
     let mut d = lock(&dispatcher);
     let now = Instant::now();
     d.release_if_idle(now, after);
-    Some(d.release_due(after).saturating_duration_since(now))
+    d.release_due(after).map(|due| due.saturating_duration_since(now))
 }
 
 fn lock(m: &Mutex<Dispatcher>) -> MutexGuard<'_, Dispatcher> {

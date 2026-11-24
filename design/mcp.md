@@ -52,7 +52,7 @@ It uses [`rmcp`](https://crates.io/crates/rmcp), the official Rust SDK (Apache-2
 | `--config <file>`        | red-ale's Configuration file; without it, the default Configuration file.  |
 | `--no-config`            | Keep the Configuration in memory: no file is read or written.              |
 | `--tool-descriptions <d>`| `full` (the default) or `short`: how much each tool's description says (below). |
-| `--release-after <d>`    | Save and release an idle Book after this long (`90s`, `10m`, `2h`); off by default. |
+| `--release-after <d>`    | Save and release an idle Book after this long (`90s`, `10m`, `2h`; at most `720h`); off by default. |
 
 A client configuration, for example:
 
