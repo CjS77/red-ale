@@ -68,7 +68,7 @@ rustls-native-certs = "0.8"
 # The host name for the SQLite lock row from `gethostname`, as GnuCash writes it, on every platform
 # (design/sql-fidelity.md §10).
 gethostname = "1.1.0"
-rusqlite = { version = "0.40.2", default-features = false, features = ["bundled", "backup"] }
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "backup"] }
 rmcp = { version = "3.7", default-features = false, features = ["server", "transport-io"] }
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }

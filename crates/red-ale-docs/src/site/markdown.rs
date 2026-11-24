@@ -179,7 +179,7 @@ mod tests {
     use super::*;
 
     fn manual() -> Manual {
-        Manual::build(&json!({ "redAleApi": "0.6.0", "methods": [], "errors": [], "$defs": {} }), &[])
+        Manual::build(&json!({ "redAleApi": "0.7.0", "methods": [], "errors": [], "$defs": {} }), &[])
     }
 
     fn html(markdown: &str, from: &str) -> String {

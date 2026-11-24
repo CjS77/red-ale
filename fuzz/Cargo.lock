@@ -290,7 +290,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -369,6 +369,16 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link",
 ]
 
 [[package]]
@@ -863,9 +873,9 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.38.2"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
+checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
 dependencies = [
  "cc",
  "pkg-config",
@@ -997,9 +1007,9 @@ checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
 
 [[package]]
 name = "portable-atomic-util"
-version = "0.2.8"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+checksum = "c2a106d1259c23fac8e543272398ae0e3c0b8d33c88ed73d0cc71b0f1d902618"
 dependencies = [
  "portable-atomic",
 ]
@@ -1056,7 +1066,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "red-ale-core"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "indexmap",
@@ -1083,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-import"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "icu_normalizer",
  "red-ale-core",
@@ -1095,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-locale"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -1106,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-quotes"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "http-body-util",
  "hyper",
@@ -1124,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-report"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "num-bigint",
@@ -1133,6 +1143,7 @@ dependencies = [
  "num-traits",
  "red-ale-core",
  "red-ale-locale",
+ "regex",
  "rhai",
  "schemars",
  "serde",
@@ -1143,24 +1154,24 @@ dependencies = [
 
 [[package]]
 name = "red-ale-service"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "encoding_rs",
+ "gethostname",
  "getrandom 0.3.4",
  "red-ale-core",
  "red-ale-import",
  "red-ale-locale",
  "red-ale-sql",
  "red-ale-xml",
- "rustix",
  "serde_json",
  "thiserror",
 ]
 
 [[package]]
 name = "red-ale-sql"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "indexmap",
  "red-ale-core",
@@ -1170,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-xml"
-version = "0.2.0"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "indexmap",
@@ -1241,6 +1252,7 @@ dependencies = [
  "once_cell",
  "rhai_codegen",
  "serde",
+ "serde_json",
  "smallvec",
  "smartstring",
  "thin-vec",
@@ -1274,9 +1286,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.40.2"
+version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
+checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
 dependencies = [
  "bitflags 2.13.2",
  "fallible-iterator",
@@ -1287,15 +1299,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.2",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

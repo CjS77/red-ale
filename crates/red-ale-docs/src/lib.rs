@@ -324,7 +324,7 @@ mod tests {
 
     fn schema() -> Value {
         json!({
-            "redAleApi": "0.6.0",
+            "redAleApi": "0.7.0",
             "methods": [
                 { "name": "book.open", "summary": "Open a book.", "effect": "read", "target": null,
                   "params": { "type": "object", "properties": {} }, "result": { "type": "object" } },

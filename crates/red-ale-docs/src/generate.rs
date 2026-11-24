@@ -267,7 +267,7 @@ mod tests {
 
     fn schema() -> Value {
         json!({
-            "redAleApi": "0.6.0",
+            "redAleApi": "0.7.0",
             "methods": [{
                 "name": "account.balance",
                 "summary": "An account's balance.",

@@ -42,7 +42,7 @@ curl -fsSL https://github.com/CjS77/red-ale/releases/latest/download/install.sh 
 The script downloads the latest release for your machine, checks its SHA-256 and installs the `red-ale` command in
 `~/.local/bin`, telling you if that directory is not on your `PATH`. It then runs `red-ale setup`, which asks before
 registering red-ale with the AI agent tools it finds on your machine. To install the binary only, end the command
-with `| sh -s -- --no-setup`; to install a particular release, end it with `| RED_ALE_VERSION=v0.6.1 sh`.
+with `| sh -s -- --no-setup`; to install a particular release, end it with `| RED_ALE_VERSION=v0.7.0 sh`.
 
 ### From source
 

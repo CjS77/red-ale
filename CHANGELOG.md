@@ -6,7 +6,7 @@ and red-ale uses [Semantic Versioning](https://semver.org). The JSON-RPC API has
 
 ## 0.7.0 - 2026-11-24
 
-`redAleApi` is unchanged at 0.6.0. `book.info` gains a `released` result field, which is additive.
+`redAleApi` is 0.7.0, additive over 0.6.0: `book.info` gains a `released` result field.
 
 ### Added
 
@@ -43,11 +43,15 @@ and red-ale uses [Semantic Versioning](https://semver.org). The JSON-RPC API has
   without one.
 - The CLI tests compare the canonical path of their temporary home, so they pass on macOS, where `/var` is a symlink.
 - The landing page's image was too large.
+- Four security advisories in dependencies: the bundled SQLite (RUSTSEC-2026-0459, through rusqlite 0.41),
+  pulldown-cmark (RUSTSEC-2026-0433), rmcp (RUSTSEC-2026-0462) and url (RUSTSEC-2026-0592). rustix moves past an
+  unsoundness warning (RUSTSEC-2026-0486).
 
 ### Dependency updates
 
 - gethostname: (new) => 1.1.0
 - rustix: 1.1.5 => (removed as a direct dependency)
+- rusqlite: 0.40.2 => 0.41
 
 ## 0.6.3 - 2026-10-30
 

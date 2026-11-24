@@ -12,6 +12,7 @@ and where its source is published.
 ## Releases
 
 - **red-ale 0.6.0**: the first release of the Manual, served through `help.*`, MCP, the CLI and the website.
+- **red-ale 0.7.0**: adds the Install red-ale guide and describes idle release and `red-ale unlock`.
 
 ## Documents drawn on
 

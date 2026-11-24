@@ -111,7 +111,7 @@ fn every_error_names_its_page() {
 #[test]
 fn the_schema_names_each_methods_page() {
     let schema = Dispatcher::new(Settings::default()).schema();
-    assert_eq!(schema["redAleApi"], "0.6.0");
+    assert_eq!(schema["redAleApi"], "0.7.0");
     let methods = schema["methods"].as_array().unwrap();
     assert!(
         methods
