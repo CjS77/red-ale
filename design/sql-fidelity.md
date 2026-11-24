@@ -553,9 +553,13 @@ lock held; the session goes on.
 work while GnuCash holds the book.
 
 A killed process leaves its row, as a crashed GnuCash does; the error names the holder so the user can clear it
-(GnuCash's "Open Anyway" does). The command line's `red-ale unlock`, for a caller that knows no program has the book open, is
-red-ale's way to clear it: in one `BEGIN IMMEDIATE` it deletes every `gnclock` row, as "Open Anyway" does, and changes
-nothing else. A book with a hot journal is refused, since opening it for writing would roll the journal back. It is
+(GnuCash's "Open Anyway" does, `5.17:libgnucash/backend/dbi/gnc-dbisqlconnection.cpp:128-151`). The command line's
+`red-ale unlock <book>...`, for a caller that knows no program has the book open, is red-ale's way to clear it. When the
+book has `gnclock` rows or a hot journal, it first copies the book, before any connection opens it, to a backup named
+as §6 names them, `<book>.<YYYYMMDDhhmmss>.gnucash`, and a hot journal with it as `<backup>-journal`, so the backup
+recovers to the same state. Then, in one `BEGIN IMMEDIATE`, it deletes every `gnclock` row, as "Open Anyway" does, and
+changes nothing else. Opening the book for writing rolls a hot journal back to the last committed state, as any writable
+open does. A book with neither makes no backup and no write; a WAL-mode file is refused (§1). It is
 never an API method and never runs on its own.
 
 ## 6. Journal and backups

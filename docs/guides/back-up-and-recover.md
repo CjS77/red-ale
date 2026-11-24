@@ -32,18 +32,26 @@ refuses that record unless you pass `skipInvalid: true`, which skips and lists i
 
 ## A lock left by a crash
 
-A killed program (a crash, a power cut, a stopped container) also leaves its lock behind, and every later open is refused
-with [book-locked](error/book-locked). Clear it from the command line, never through the API:
+A killed program (a crash, a power cut, a stopped container) also leaves its lock behind, and every later open is
+refused with [book-locked](error/book-locked). Clear it from the command line, never through the API, naming each book:
 
-- `red-ale unlock <book>` clears one book's lock: the `.LCK` file beside an XML book, or the rows of an SQLite book's
-  `gnclock` table. Nothing else in the file changes.
-- `red-ale unlock <folder>` clears the lock of every book directly in the folder: every `.LCK` file, including one
-  whose book was never saved, and the `gnclock` rows of every SQLite file.
+```
+red-ale unlock /data/a.gnucash /data/b.gnucash
+```
 
-It prints each lock it removed, or `no locks to remove`, and exits 0 either way; a path that is neither a book nor a
-folder is refused. **Run it only when you know no program has the book open**, for example when the machine or the
-container that runs red-ale has just started: clearing the lock of a book GnuCash or red-ale has open lets two programs
-write it, and one can overwrite the other's work. red-ale never runs it on its own.
+- An XML book's lock is the `.LCK` file beside it, and `unlock` deletes it. A book that was never saved has only its
+  `.LCK`; name the book and that file is deleted too.
+- An SQLite book's lock is the rows of its `gnclock` table. Before changing anything, `unlock` copies the book to a
+  backup beside it, `<book>.<YYYYMMDDhhmmss>.gnucash`, named as a save names its backups. Then it deletes the rows. A
+  program killed in the middle of a save also leaves a journal, `<book>-journal`; `unlock` copies it beside the backup
+  as `<backup>-journal`, so the backup opens to the same state, then rolls it back, which returns the book to its last
+  completed save. Nothing else in the file changes, and a book with no lock is left untouched, with no backup.
+
+It prints each lock it removed, or `no locks to remove`. It tries every book named: a path that is not a book (a
+folder, say) or an SQLite file in write-ahead-log mode is refused with the reason, the other books are still cleared,
+and the command then exits 1. **Run it only when you know no program has the book open**, for example when the
+machine or the container that runs red-ale has just started: clearing the lock of a book GnuCash or red-ale has open
+lets two programs write it, and one can overwrite the other's work. red-ale never runs it on its own.
 
 ## Example
 
