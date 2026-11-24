@@ -73,16 +73,21 @@ fn owner_of(r: &Row<'_>) -> rusqlite::Result<LockOwner> {
     })
 }
 
-/// Delete every `gnclock` row, inside the caller's `BEGIN IMMEDIATE`, and return the holders they named. A book with
-/// no `gnclock` table has no lock to clear; the table itself is never dropped or created.
-pub(crate) fn clear(conn: &Connection) -> Result<Vec<LockOwner>, SqlError> {
+/// The holder of every `gnclock` row, in `rowid` order; none for a book with no `gnclock` table.
+pub(crate) fn holders(conn: &Connection) -> Result<Vec<LockOwner>, SqlError> {
     if !has_table(conn)? {
         return Ok(Vec::new());
     }
-    let holders = conn
+    Ok(conn
         .prepare("SELECT Hostname, PID FROM gnclock ORDER BY rowid")?
         .query_map([], owner_of)?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Delete every `gnclock` row, inside the caller's `BEGIN IMMEDIATE`, and return the holders they named. A book with
+/// no `gnclock` table has no lock to clear; the table itself is never dropped or created.
+pub(crate) fn clear(conn: &Connection) -> Result<Vec<LockOwner>, SqlError> {
+    let holders = holders(conn)?;
     if !holders.is_empty() {
         conn.execute("DELETE FROM gnclock", []).map_err(SqlError::from_write)?;
     }

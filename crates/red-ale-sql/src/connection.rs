@@ -24,7 +24,7 @@ const MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const HEADER: usize = 100;
 
 /// Check the header: an SQLite database, not in write-ahead-log mode (header bytes 18 and 19 are 2 in WAL mode).
-fn check_header(path: &Path) -> Result<(), SqlError> {
+pub(crate) fn check_header(path: &Path) -> Result<(), SqlError> {
     let mut header = Vec::with_capacity(HEADER);
     File::open(path)?.take(HEADER as u64).read_to_end(&mut header)?;
     if header.len() < HEADER || !header.starts_with(MAGIC) {
@@ -43,14 +43,19 @@ fn journal_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// True when a journal with content is beside the book: a hot journal, which SQLite rolls back into the book when it
+/// is next opened for writing, or one another program is writing right now.
+pub(crate) fn has_journal(path: &Path) -> bool {
+    std::fs::metadata(journal_path(path)).is_ok_and(|meta| meta.len() > 0)
+}
+
 /// Refuse a journal with content beside the book: SQLite rolls a hot journal back when the book is next read, which
 /// writes the book. A journal another program is writing right now is refused too; it is gone once that write ends.
-pub(crate) fn check_journal(path: &Path) -> Result<(), SqlError> {
-    let journal = journal_path(path);
-    match std::fs::metadata(&journal) {
-        Ok(meta) if meta.len() > 0 => Err(SqlError::HotJournal(journal.display().to_string())),
-        _ => Ok(()),
+fn check_journal(path: &Path) -> Result<(), SqlError> {
+    if has_journal(path) {
+        return Err(SqlError::HotJournal(journal_path(path).display().to_string()));
     }
+    Ok(())
 }
 
 fn configure(conn: &Connection) -> rusqlite::Result<()> {

@@ -6,7 +6,7 @@
 mod common;
 
 use common::{copy, dump, gnclock, me, read, writable};
-use red_ale_sql::{LockOwner, SqlError, clear_lock, open};
+use red_ale_sql::{LockOwner, SqlError, clear_lock, has_lock_to_clear, open};
 
 #[test]
 fn a_normal_open_and_close_leaves_every_row_as_it_was() {
@@ -95,6 +95,7 @@ fn clearing_the_lock_deletes_every_gnclock_row_and_nothing_else() {
     conn.execute("INSERT INTO gnclock VALUES ('otherhost', 99), ('beast', 7)", [])
         .unwrap();
     drop(conn);
+    assert!(has_lock_to_clear(&path).unwrap());
     let holders = clear_lock(&path).unwrap();
     assert_eq!(holders, [LockOwner::new("otherhost", 99), LockOwner::new("beast", 7)]);
     assert_eq!(dump(&path), before);
@@ -105,6 +106,7 @@ fn clearing_the_lock_deletes_every_gnclock_row_and_nothing_else() {
 fn clearing_a_book_with_no_lock_leaves_the_file_untouched() {
     let (_dir, path) = copy("synthetic/rich.gnucash");
     let before = std::fs::read(&path).unwrap();
+    assert!(!has_lock_to_clear(&path).unwrap());
     assert!(clear_lock(&path).unwrap().is_empty());
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

@@ -206,12 +206,24 @@ pub fn open(path: &Path, owner: &LockOwner, writable: &dyn Fn(&Book, &Findings) 
     Ok((book, opened, findings))
 }
 
+/// Whether [`clear_lock`] would change the book at `path`: it has `gnclock` rows, or a hot journal, which opening it
+/// for writing rolls back. Nothing is written, so a caller can back the book up first. A file that is no SQLite
+/// database, or is in write-ahead-log mode, is refused as [`clear_lock`] would refuse it.
+pub fn has_lock_to_clear(path: &Path) -> Result<bool, SqlError> {
+    connection::check_header(path)?;
+    if connection::has_journal(path) {
+        return Ok(true);
+    }
+    let conn = connection::open_read_only(path)?;
+    Ok(!lock::holders(&conn)?.is_empty())
+}
+
 /// Delete every `gnclock` row of the book at `path`, whoever wrote it, and return the holders they named: for a caller
-/// that knows no program has the book open, such as one clearing the lock a killed process left behind. Nothing else
-/// in the file changes. A book with a hot journal is refused, since opening it for writing would roll the journal back
-/// into the book; a book with no rows, or no `gnclock` table, is left untouched.
+/// that knows no program has the book open, such as one clearing the lock a killed process left behind. Opening the
+/// book for writing rolls a hot journal back first, restoring the last committed state as any GnuCash open would, and
+/// the rows are those of that state. Nothing else in the file changes; a book with no hot journal and no rows, or no
+/// `gnclock` table, is left untouched.
 pub fn clear_lock(path: &Path) -> Result<Vec<LockOwner>, SqlError> {
-    connection::check_journal(path)?;
     let mut conn = connection::open_read_write(path)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
