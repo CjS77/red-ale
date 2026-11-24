@@ -2,7 +2,7 @@
 ---
 id: start
 title: red-ale Manual
-summary: red-ale keeps GnuCash books and is driven entirely through JSON-RPC, MCP and its CLI. Open a book with book.open, change it with the other methods, save it with book.save, and send amounts as exact strings, never JSON numbers. Look things up with help.search and help.get.
+summary: red-ale keeps GnuCash books and is driven entirely through JSON-RPC, MCP and its CLI. Open a book with book.open, change it with the other methods, save it with book.save, and send amounts as exact strings, never JSON numbers. After a large batch of changes, such as entering an invoice, call book.save: a crash loses unsaved invoice, bill and scheduled-transaction changes. Look things up with help.search and help.get.
 related: method/book.open, method/account.create, method/transaction.post, method/account.balance
 ---
 red-ale is a reimplementation of GnuCash that runs without a window. It reads and writes GnuCash's own files, XML
