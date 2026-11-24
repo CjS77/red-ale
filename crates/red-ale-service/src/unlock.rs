@@ -6,43 +6,54 @@
 //! may clear it, and it does so through the CLI's `red-ale unlock`, never through the API.
 //!
 //! What counts as a book: a regular file starting with SQLite's header is an SQLite book; one that is gzipped, or
-//! whose first non-blank character is `<`, is an XML book. In a folder, every regular file named `*.LCK` is an XML
-//! book's lock, whether or not its book is beside it (a new book's lock is taken before its first save writes the
-//! file), and every SQLite file's `gnclock` rows are its lock.
+//! whose first non-blank character is `<`, is an XML book. A path where no file exists is a book never saved when its
+//! `.LCK` exists, since a new book's lock is taken before its first save writes the file. Anything else, a folder
+//! included, is refused.
+//!
+//! This module owns the order of the SQLite case: back the book up, then clear. `red_ale_sql` owns `gnclock` and the
+//! connection; the backup is a file beside the book, named as [`crate::files`] names every backup.
 
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use red_ale_sql::{LockOwner, SqlError};
 
+use crate::backend::{Format, first_bytes};
+use crate::error::ServiceError;
+use crate::files::backup_with;
 use crate::lock::lock_path;
-
-/// The first bytes of every SQLite database.
-const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 
 /// The first bytes of a gzip stream.
 const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b];
+
+/// How many bytes of a file to read to tell its format: SQLite's 16-byte header.
+const SNIFF_LEN: usize = 16;
 
 /// What one lock was, now removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cleared {
     /// An XML book's `.LCK` file, deleted.
     LockFile(PathBuf),
-    /// An SQLite book's `gnclock` rows, deleted, with the holders they named.
+    /// An SQLite book's lock, cleared after the book was backed up: its `gnclock` rows deleted, and a hot journal
+    /// rolled back.
     LockRows {
         /// The book.
         book: PathBuf,
-        /// The `Hostname` and `PID` of each row, in `rowid` order.
+        /// The `Hostname` and `PID` of each row, in `rowid` order; none when only a hot journal was rolled back.
         holders: Vec<LockOwner>,
+        /// The copy of the book taken before anything changed, `<book>.<YYYYMMDDhhmmss>.gnucash`, with the hot
+        /// journal beside it as `<backup>-journal` when there was one.
+        backup: PathBuf,
     },
 }
 
 /// Why a lock could not be cleared.
 #[derive(Debug, thiserror::Error)]
 pub enum UnlockError {
-    /// The path is neither a book nor a folder, nor a book never saved whose `.LCK` is beside where it would be.
-    #[error("{0} is neither a book nor a folder")]
+    /// The path is not a book, nor a book never saved whose `.LCK` is beside where it would be.
+    #[error("{0} is not a book")]
     NotABook(PathBuf),
     /// A file could not be read or removed.
     #[error("{path}: {source}")]
@@ -52,7 +63,10 @@ pub enum UnlockError {
         /// What failed.
         source: io::Error,
     },
-    /// An SQLite book's lock could not be cleared; nothing in it changed.
+    /// The backup of an SQLite book could not be made; nothing in the book changed.
+    #[error("{0}")]
+    Backup(ServiceError),
+    /// An SQLite book's lock could not be cleared.
     #[error("{path}: {source}")]
     Sql {
         /// The book.
@@ -62,95 +76,88 @@ pub enum UnlockError {
     },
 }
 
-/// The format of a book, as far as clearing its lock needs to know.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Xml,
-    Sqlite,
-}
-
-/// Clear the lock of the book at `path`, or of every book directly in the folder at `path`, passing each lock
-/// removed to `cleared` as it goes, so a failure part way still reports what was already removed. Nothing but the
-/// locks changes: for an SQLite book only its `gnclock` rows.
-pub fn clear(path: &Path, cleared: &mut dyn FnMut(&Cleared)) -> Result<(), UnlockError> {
-    let mut report = |lock: Option<Cleared>| lock.iter().for_each(&mut *cleared);
-    if path.is_dir() {
-        folder_files(path)?
-            .iter()
-            .try_for_each(|file| clear_in_folder(file).map(&mut report))
-    } else {
-        clear_book(path).map(report)
-    }
-}
-
-fn clear_book(book: &Path) -> Result<Option<Cleared>, UnlockError> {
+/// Clear the lock of the book at `book`, returning what was removed, or `None` when it held no lock. Nothing but the
+/// lock changes: for an XML book its `.LCK` file; for an SQLite book its `gnclock` rows and a hot journal, which is
+/// rolled back to the last committed state, both only after the book and journal are copied to a backup.
+pub fn clear(book: &Path) -> Result<Option<Cleared>, UnlockError> {
     let lock = lock_path(book);
-    match kind(book)? {
-        Some(Kind::Sqlite) => clear_rows(book),
-        Some(Kind::Xml) => remove_lock_file(&lock),
+    match format(book)? {
+        Some(Format::Sqlite) => clear_sqlite(book),
+        Some(Format::Xml) => remove_lock_file(&lock),
         None if !book.exists() && lock.is_file() => remove_lock_file(&lock),
         None => Err(UnlockError::NotABook(book.to_owned())),
     }
 }
 
-fn clear_in_folder(file: &Path) -> Result<Option<Cleared>, UnlockError> {
-    if file.extension().is_some_and(|e| e == "LCK") {
-        return remove_lock_file(file);
-    }
-    match kind(file)? {
-        Some(Kind::Sqlite) => clear_rows(file),
-        _ => Ok(None),
-    }
-}
-
-/// The regular files directly in `dir`, by name, so the output is the same on every run.
-fn folder_files(dir: &Path) -> Result<Vec<PathBuf>, UnlockError> {
-    let io_error = |source| UnlockError::Io {
-        path: dir.to_owned(),
-        source,
-    };
-    let mut files = fs::read_dir(dir)
-        .map_err(io_error)?
-        .map(|entry| entry.and_then(|e| Ok((e.file_type()?.is_file(), e.path()))))
-        .filter_map(|entry| entry.map(|(is_file, path)| is_file.then_some(path)).transpose())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(io_error)?;
-    files.sort();
-    Ok(files)
-}
-
 /// The book's format by its first bytes, or `None` for a path that is not a regular file or not a book.
-fn kind(path: &Path) -> Result<Option<Kind>, UnlockError> {
+fn format(path: &Path) -> Result<Option<Format>, UnlockError> {
     if !path.is_file() {
         return Ok(None);
     }
-    let mut start = Vec::with_capacity(SQLITE_MAGIC.len());
-    File::open(path)
-        .and_then(|f| f.take(SQLITE_MAGIC.len() as u64).read_to_end(&mut start))
-        .map_err(|source| UnlockError::Io {
-            path: path.to_owned(),
-            source,
-        })?;
+    let start = first_bytes(path, SNIFF_LEN).map_err(|source| UnlockError::Io {
+        path: path.to_owned(),
+        source,
+    })?;
     let text = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&start);
-    Ok(if start == SQLITE_MAGIC {
-        Some(Kind::Sqlite)
-    } else if start.starts_with(GZIP_MAGIC) || text.trim_ascii_start().starts_with(b"<") {
-        Some(Kind::Xml)
-    } else {
-        None
+    let is_xml = start.starts_with(GZIP_MAGIC) || text.trim_ascii_start().starts_with(b"<");
+    Ok(match Format::of_start(&start) {
+        Format::Sqlite => Some(Format::Sqlite),
+        Format::Xml => is_xml.then_some(Format::Xml),
     })
 }
 
-/// Delete an SQLite book's `gnclock` rows; `None` when it had none.
-fn clear_rows(book: &Path) -> Result<Option<Cleared>, UnlockError> {
-    let holders = red_ale_sql::clear_lock(book).map_err(|source| UnlockError::Sql {
+/// Back an SQLite book up and clear its lock; `None`, with no backup and no write, when it has no lock to clear.
+fn clear_sqlite(book: &Path) -> Result<Option<Cleared>, UnlockError> {
+    let sql_error = |source| UnlockError::Sql {
         path: book.to_owned(),
         source,
-    })?;
-    Ok((!holders.is_empty()).then(|| Cleared::LockRows {
+    };
+    if !red_ale_sql::has_lock_to_clear(book).map_err(sql_error)? {
+        return Ok(None);
+    }
+    let backup = back_up(book)?;
+    let holders = red_ale_sql::clear_lock(book).map_err(sql_error)?;
+    Ok(Some(Cleared::LockRows {
         book: book.to_owned(),
         holders,
+        backup,
     }))
+}
+
+/// Copy the book to `<book>.<YYYYMMDDhhmmss>.gnucash`, and a hot journal with it to `<backup>-journal`, before any
+/// connection opens the book for writing, so the pair recovers to the state the book does. The backup is a copy,
+/// never a hard link, since clearing then changes the book in place.
+fn back_up(book: &Path) -> Result<PathBuf, UnlockError> {
+    let backup = backup_with(book, |tmp| {
+        fs::copy(book, tmp).map(drop).map_err(|source| ServiceError::Io {
+            path: tmp.to_owned(),
+            source,
+        })
+    })
+    .map_err(UnlockError::Backup)?;
+    let journal = with_suffix(book, "-journal");
+    if fs::metadata(&journal).is_ok_and(|meta| meta.len() > 0) {
+        let target = with_suffix(&backup, "-journal");
+        copy_new(&journal, &target).map_err(|source| {
+            let _ = fs::remove_file(&backup);
+            UnlockError::Backup(ServiceError::Backup { path: target, source })
+        })?;
+    }
+    Ok(backup)
+}
+
+/// Copy `from` to `to`, which must not exist yet, keeping `from`'s permissions.
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut out = OpenOptions::new().write(true).create_new(true).open(to)?;
+    io::copy(&mut File::open(from)?, &mut out)?;
+    out.set_permissions(fs::metadata(from)?.permissions())?;
+    out.sync_all()
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name: OsString = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 /// Delete a `.LCK` file; `None` when there was none.

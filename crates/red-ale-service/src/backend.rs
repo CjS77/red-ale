@@ -5,7 +5,7 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use red_ale_core::{Book, Env};
@@ -19,6 +19,16 @@ mod xml;
 
 pub use sql::{ISO_DATES_FEATURE, SqliteBackend};
 pub use xml::XmlBackend;
+
+/// The first bytes of every SQLite database.
+const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
+
+/// Up to `n` bytes from the start of the file at `path`: fewer when the file is shorter.
+pub(crate) fn first_bytes(path: &Path, n: usize) -> io::Result<Vec<u8>> {
+    let mut start = Vec::with_capacity(n);
+    File::open(path)?.take(n as u64).read_to_end(&mut start)?;
+    Ok(start)
+}
 
 /// The format of a book file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,15 +70,17 @@ impl Format {
 
     /// The format the file's first bytes say.
     fn sniff(path: &Path) -> Result<Self, ServiceError> {
-        const MAGIC: &[u8] = b"SQLite format 3\0";
-        let mut start = Vec::with_capacity(MAGIC.len());
-        File::open(path)
-            .and_then(|f| f.take(MAGIC.len() as u64).read_to_end(&mut start))
+        first_bytes(path, SQLITE_MAGIC.len())
+            .map(|start| Self::of_start(&start))
             .map_err(|source| ServiceError::Io {
                 path: path.to_owned(),
                 source,
-            })?;
-        Ok(if start == MAGIC { Self::Sqlite } else { Self::Xml })
+            })
+    }
+
+    /// The format a file's first bytes say: SQLite when they are SQLite's header, otherwise XML.
+    pub(crate) fn of_start(start: &[u8]) -> Self {
+        if start.starts_with(SQLITE_MAGIC) { Self::Sqlite } else { Self::Xml }
     }
 
     /// The format's name, for messages.

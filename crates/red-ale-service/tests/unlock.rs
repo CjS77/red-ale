@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use red_ale_service::unlock::{Cleared, UnlockError, clear};
 use red_ale_service::{Session, Settings};
-use red_ale_sql::LockOwner;
+use red_ale_sql::{LockOwner, SqlError};
 use rusqlite::types::Value;
 
 fn copy_to(dir: &Path, fixture: &str, name: &str) -> PathBuf {
@@ -34,17 +34,33 @@ fn lock(book: &Path) -> PathBuf {
     PathBuf::from(format!("{}.LCK", book.display()))
 }
 
-fn cleared(path: &Path) -> Result<Vec<Cleared>, UnlockError> {
-    let mut found = Vec::new();
-    clear(path, &mut |lock| found.push(lock.clone()))?;
-    Ok(found)
+/// The names of the files in `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
 }
 
-fn rows_of(book: &Path, name: &str) -> Cleared {
-    Cleared::LockRows {
-        book: book.to_owned(),
-        holders: vec![LockOwner::new(name, 4242)],
-    }
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    PathBuf::from(format!("{}{suffix}", path.display()))
+}
+
+/// The one backup of `book` in its folder, `<book>.<YYYYMMDDhhmmss>.gnucash`.
+fn backup_of(book: &Path) -> PathBuf {
+    let name = book.file_name().unwrap().to_str().unwrap();
+    let found: Vec<_> = names(book.parent().unwrap())
+        .into_iter()
+        .filter(|n| {
+            n.strip_prefix(&format!("{name}."))
+                .and_then(|rest| rest.strip_suffix(".gnucash"))
+                .is_some_and(|stamp| stamp.len() == 14 && stamp.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    book.with_file_name(&found[0])
 }
 
 /// Every row of every table but `gnclock`, by `rowid`, with `sqlite_master`.
@@ -89,67 +105,143 @@ fn an_xml_lock_is_removed() {
     let dir = tempfile::tempdir().unwrap();
     let book = locked_xml(dir.path(), "book.gnucash");
     let before = std::fs::read(&book).unwrap();
-    assert_eq!(cleared(&book).unwrap(), [Cleared::LockFile(lock(&book))]);
+    assert_eq!(clear(&book).unwrap(), Some(Cleared::LockFile(lock(&book))));
     assert!(!lock(&book).exists());
     assert_eq!(std::fs::read(&book).unwrap(), before);
+    assert_eq!(names(dir.path()), ["book.gnucash"], "an XML book gets no backup");
     opens(&book);
 }
 
 #[test]
-fn an_sqlite_lock_row_is_removed_and_every_other_row_kept() {
+fn a_never_saved_books_lock_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = dir.path().join("new.gnucash");
+    std::fs::write(lock(&book), b"").unwrap();
+    assert_eq!(clear(&book).unwrap(), Some(Cleared::LockFile(lock(&book))));
+    assert!(names(dir.path()).is_empty());
+}
+
+#[test]
+fn an_sqlite_lock_row_is_removed_after_a_backup_and_every_other_row_kept() {
     let dir = tempfile::tempdir().unwrap();
     let book = locked_sqlite(dir.path(), "book.gnucash");
     let before = rows(&book);
-    assert_eq!(cleared(&book).unwrap(), [rows_of(&book, "gone")]);
+    let bytes = std::fs::read(&book).unwrap();
+    let removed = clear(&book).unwrap().unwrap();
+    let backup = backup_of(&book);
+    assert_eq!(
+        removed,
+        Cleared::LockRows {
+            book: book.clone(),
+            holders: vec![LockOwner::new("gone", 4242)],
+            backup: backup.clone(),
+        }
+    );
+    assert_eq!(std::fs::read(&backup).unwrap(), bytes, "the backup is the book as it was");
     assert_eq!(rows(&book), before);
     opens(&book);
 }
 
-#[test]
-fn a_folder_has_every_kind_of_lock_cleared() {
-    let dir = tempfile::tempdir().unwrap();
-    let xml = locked_xml(dir.path(), "a.gnucash");
-    let sqlite = locked_sqlite(dir.path(), "b.gnucash");
-    let unsaved = dir.path().join("c.gnucash");
-    std::fs::write(lock(&unsaved), b"").unwrap();
-    std::fs::write(dir.path().join("notes.txt"), b"not a book").unwrap();
-    assert_eq!(
-        cleared(dir.path()).unwrap(),
-        [
-            Cleared::LockFile(lock(&xml)),
-            rows_of(&sqlite, "gone"),
-            Cleared::LockFile(lock(&unsaved))
-        ]
-    );
-    opens(&xml);
-    opens(&sqlite);
+/// A writer killed mid-save leaves a `gnclock` row and a hot journal: the book file holds half-written pages, and
+/// the journal the pages they replaced.
+fn crashed_mid_save(dir: &Path) -> (PathBuf, PathBuf) {
+    let saved = locked_sqlite(dir, "saved.gnucash");
+    let book = dir.join("book.gnucash");
+    let conn = rusqlite::Connection::open(&saved).unwrap();
+    conn.execute_batch("BEGIN; UPDATE accounts SET name = 'half-saved'; DELETE FROM splits;")
+        .unwrap();
+    conn.cache_flush().unwrap();
+    std::fs::copy(&saved, &book).unwrap();
+    std::fs::copy(with_suffix(&saved, "-journal"), with_suffix(&book, "-journal")).unwrap();
+    conn.execute_batch("ROLLBACK").unwrap();
+    drop(conn);
+    (book, saved)
 }
 
 #[test]
-fn no_lock_is_a_no_op() {
+fn a_hot_journal_is_backed_up_with_the_book_then_rolled_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (book, saved) = crashed_mid_save(dir.path());
+    let journal = with_suffix(&book, "-journal");
+    let (bytes, journal_bytes) = (std::fs::read(&book).unwrap(), std::fs::read(&journal).unwrap());
+    assert!(!journal_bytes.is_empty());
+    let removed = clear(&book).unwrap().unwrap();
+    let backup = backup_of(&book);
+    assert_eq!(
+        removed,
+        Cleared::LockRows {
+            book: book.clone(),
+            holders: vec![LockOwner::new("gone", 4242)],
+            backup: backup.clone(),
+        }
+    );
+    assert_eq!(
+        std::fs::read(&backup).unwrap(),
+        bytes,
+        "the backup is the book as the crash left it"
+    );
+    assert_eq!(
+        std::fs::read(with_suffix(&backup, "-journal")).unwrap(),
+        journal_bytes,
+        "with its journal"
+    );
+    assert!(
+        !std::fs::metadata(&journal).is_ok_and(|m| m.len() > 0),
+        "the journal was rolled back"
+    );
+    assert_eq!(rows(&book), rows(&saved), "the book keeps its last committed rows");
+    opens(&book);
+}
+
+#[test]
+fn no_lock_is_a_no_op_and_makes_no_backup() {
     let dir = tempfile::tempdir().unwrap();
     let xml = copy_to(dir.path(), "synthetic/rich.gnucash", "a.gnucash");
     let sqlite = copy_to(dir.path(), "sqlite/synthetic/rich.gnucash", "b.gnucash");
     let before = [std::fs::read(&xml).unwrap(), std::fs::read(&sqlite).unwrap()];
-    assert_eq!(cleared(&xml).unwrap(), []);
-    assert_eq!(cleared(&sqlite).unwrap(), []);
-    assert_eq!(cleared(dir.path()).unwrap(), []);
+    assert_eq!(clear(&xml).unwrap(), None);
+    assert_eq!(clear(&sqlite).unwrap(), None);
     assert_eq!([std::fs::read(&xml).unwrap(), std::fs::read(&sqlite).unwrap()], before);
-    let mut names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
-    names.sort();
-    assert_eq!(names, ["a.gnucash", "b.gnucash"]);
+    assert_eq!(names(dir.path()), ["a.gnucash", "b.gnucash"]);
 }
 
 #[test]
-fn a_path_that_is_neither_a_book_nor_a_folder_is_refused() {
+fn a_path_that_is_not_a_book_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let text = dir.path().join("notes.txt");
     std::fs::write(&text, b"not a book").unwrap();
     std::fs::write(lock(&text), b"").unwrap();
+    let folder = dir.path().join("books");
+    std::fs::create_dir(&folder).unwrap();
+    let in_folder = locked_xml(&folder, "a.gnucash");
     let missing = dir.path().join("missing.gnucash");
-    [text.clone(), missing].iter().for_each(|path| {
-        let err = cleared(path).unwrap_err();
+    [text.clone(), folder, missing].iter().for_each(|path| {
+        let err = clear(path).unwrap_err();
         assert!(matches!(&err, UnlockError::NotABook(p) if p == path), "{err}");
     });
     assert!(lock(&text).exists(), "a refused path's neighbours are left alone");
+    assert!(lock(&in_folder).exists(), "and so are the books in a folder");
+}
+
+#[test]
+fn a_wal_file_is_refused_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = locked_sqlite(dir.path(), "wal.gnucash");
+    let mut bytes = std::fs::read(&book).unwrap();
+    bytes[18] = 2;
+    bytes[19] = 2;
+    std::fs::write(&book, &bytes).unwrap();
+    let err = clear(&book).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            UnlockError::Sql {
+                source: SqlError::WriteAheadLog,
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&book).unwrap(), bytes);
+    assert_eq!(names(dir.path()), ["wal.gnucash"]);
 }
