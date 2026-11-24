@@ -4,16 +4,50 @@ All notable changes to red-ale are recorded here. The format follows [Keep a Cha
 and red-ale uses [Semantic Versioning](https://semver.org). The JSON-RPC API has its own version (`redAleApi`), which
 `api.schema` reports.
 
-## Unreleased
+## 0.7.0 - 2026-11-24
+
+`redAleApi` is unchanged at 0.6.0. `book.info` gains a `released` result field, which is additive.
 
 ### Added
 
+- `red-ale serve` and `red-ale mcp` take `--release-after <duration>` (at most 720h). When no call has arrived for
+  that long, a writable book is saved if it has unsaved changes, closed and its lock released; the next call that
+  needs the book reopens it for writing. A failed reopen, such as `book-locked`, is that call's answer. A failed save
+  keeps the book open and is tried again after the next idle period. `book.info` reports a released book with the
+  new `released` field, `book.close` forgets it, and `book.open` and `book.create` replace it. Calls that need only
+  the environment, such as `report.importConfigurations` and the `today` of `period.*`, leave it released.
+- `red-ale unlock <BOOK>...` clears the lock a killed writer left behind: the `.LCK` file of an XML book, or the
+  `gnclock` rows of an SQLite book, whose hot journal is rolled back. An SQLite book with a lock to clear is first
+  backed up beside itself as `<book>.<YYYYMMDDhhmmss>.gnucash`. Every book named is tried; each refusal is reported,
+  and the command fails if any was refused. It is a command only, never an API method.
 - Each release publishes a container image, `ghcr.io/cjs77/red-ale:<version>` for `linux/amd64` and `linux/arm64`,
   with its digest in the release notes and a provenance attestation. It holds the static binary on a distroless base,
   runs as a non-root user, and starts `red-ale mcp` under `docker run -i --rm --network none`. The Manual's new
   Install red-ale guide (`guide/install-red-ale`) covers it and the other ways to install.
 - `--config <file>` and `--no-config` may come before the command as well as after it: `red-ale --config <file> mcp`.
   Giving one in both places, or before a command that uses no Configuration, is refused.
+- red-ale builds and runs on Windows. A lock row's host name now comes from `gethostname` on every platform, as in
+  GnuCash, and the shutdown on Windows also waits for Ctrl-Break, the console closing, logoff and system shutdown, so
+  each releases the book's lock.
+- The Manual's walkthrough plays in a CRT modal, and the Manual's site is deployed to `red-ale.sharrock.dev`.
+
+### Changed
+
+- The MCP server's instructions ask for `book.save` after a large batch of changes, such as entering an invoice.
+- Tests run under `cargo nextest`; the slow ones run only in release mode. CI runs the suite on Linux, macOS and
+  Windows.
+
+### Fixed
+
+- The release fails at the push when `docker buildx` reports no image digest, instead of publishing release notes
+  without one.
+- The CLI tests compare the canonical path of their temporary home, so they pass on macOS, where `/var` is a symlink.
+- The landing page's image was too large.
+
+### Dependency updates
+
+- gethostname: (new) => 1.1.0
+- rustix: 1.1.5 => (removed as a direct dependency)
 
 ## 0.6.3 - 2026-10-30
 
