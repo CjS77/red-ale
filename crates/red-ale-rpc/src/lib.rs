@@ -8,6 +8,7 @@
 
 pub mod dispatch;
 pub mod error;
+pub mod idle;
 pub mod manual;
 pub mod methods;
 pub mod quote_fetches;

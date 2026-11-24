@@ -176,3 +176,67 @@ fn tool_descriptions_short_keeps_the_summary_only() {
     assert!(!short.contains("Manual:"), "{short}");
     assert!(full.starts_with(&short), "the summary leads the full description: {short} / {full}");
 }
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow in debug builds; runs in release")]
+fn release_after_frees_the_lock_when_idle_and_the_next_call_reopens_the_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = dir.path().join("book.gnucash");
+    std::fs::copy(
+        format!("{}/../../fixtures/synthetic/rich.gnucash", env!("CARGO_MANIFEST_DIR")),
+        &book,
+    )
+    .unwrap();
+    let book = book.display().to_string();
+    let lock = format!("{book}.LCK");
+    let mut server = red_ale()
+        .args(["mcp", "--no-config", "--book", &book, "--release-after", "1s"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = server.stdin.take().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let client = json!({ "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } });
+    send(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": client }),
+    );
+    response(&mut lines, 1);
+    send(&mut stdin, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while Path::new(&lock).exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!Path::new(&lock).exists(), "the idle book's lock is released");
+    send(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "account.list" } }),
+    );
+    let listed = response(&mut lines, 2);
+    assert_ne!(listed["result"]["isError"], true, "{listed}");
+    assert!(Path::new(&lock).exists(), "the call reopened the book");
+
+    drop(stdin);
+    assert!(server.wait().unwrap().success());
+    let mut stderr = String::new();
+    server.stderr.take().unwrap().read_to_string(&mut stderr).unwrap();
+    assert!(
+        stderr.contains(&format!("red-ale: released {book} after an idle period")),
+        "{stderr}"
+    );
+    assert!(stderr.contains(&format!("red-ale: reopened {book}")), "{stderr}");
+}
+
+#[test]
+fn release_after_needs_a_unit_and_more_than_zero() {
+    ["0s", "10", "5d"].into_iter().for_each(|duration| {
+        let out = red_ale()
+            .args(["mcp", "--no-config", "--release-after", duration])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{duration} is refused");
+    });
+}

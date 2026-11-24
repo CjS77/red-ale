@@ -11,6 +11,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
@@ -139,6 +140,10 @@ struct ServeArgs {
     /// Open the book read-only.
     #[arg(long, requires = "book")]
     read_only: bool,
+    /// After this long with no call, save the open book if it has unsaved changes, close it and release its lock;
+    /// the next call that needs a book reopens it. A number with a unit: `90s`, `10m`, `2h`. Off by default.
+    #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
+    release_after: Option<Duration>,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -155,6 +160,10 @@ struct McpArgs {
     /// Page ID (about 60 words at most), or `short`, the summary only, for clients short of context.
     #[arg(long, value_enum, default_value_t = ToolDescriptionsArg::Full)]
     tool_descriptions: ToolDescriptionsArg,
+    /// After this long with no call, save the open book if it has unsaved changes, close it and release its lock;
+    /// the next call that needs a book reopens it. A number with a unit: `90s`, `10m`, `2h`. Off by default.
+    #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
+    release_after: Option<Duration>,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -438,6 +447,34 @@ fn server_dispatcher(settings: Settings, book: Option<&str>, read_only: bool) ->
     Ok(Arc::new(Mutex::new(dispatcher)))
 }
 
+/// `--release-after`: release the book after that long with no call, saying so on standard error.
+fn release_when_idle(dispatcher: &Arc<Mutex<Dispatcher>>, after: Option<Duration>) -> Result<()> {
+    let Some(after) = after else { return Ok(()) };
+    // Standard error may be closed; a note that cannot be written is dropped, as `shut_down`'s are.
+    let report = Arc::new(|event: &red_ale_rpc::idle::IdleEvent| {
+        let _ = writeln!(std::io::stderr(), "red-ale: {event}");
+    });
+    red_ale_rpc::idle::release_when_idle(dispatcher, after, report).context("starting idle release")
+}
+
+/// A `--release-after` duration: a whole number of seconds (`s`), minutes (`m`) or hours (`h`), more than zero.
+fn parse_duration(text: &str) -> Result<Duration, String> {
+    let split = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number.parse().map_err(|_| format!("{text:?} does not start with a whole number"))?;
+    let seconds = match unit {
+        "s" => Some(number),
+        "m" => number.checked_mul(60),
+        "h" => number.checked_mul(3600),
+        _ => return Err(format!("{text:?} needs a unit: s, m or h, as in 10m")),
+    };
+    match seconds {
+        Some(0) => Err("the duration must be more than zero".to_owned()),
+        Some(s) => Ok(Duration::from_secs(s)),
+        None => Err(format!("{text:?} is too long")),
+    }
+}
+
 /// Run the server until interrupted. An RPC error is never returned from here, so `Ok(None)` on success.
 fn serve(args: &ServeArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
     let settings = args.settings.settings(config)?;
@@ -446,6 +483,7 @@ fn serve(args: &ServeArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
         settings.config.jsonrpc_max_response_bytes()?,
     );
     let dispatcher = server_dispatcher(settings, args.book.as_deref(), args.read_only)?;
+    release_when_idle(&dispatcher, args.release_after)?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
         let (addr, handle) = red_ale_rpc::server::serve(dispatcher.clone(), args.listen, limits).await?;
@@ -465,6 +503,7 @@ fn mcp(args: &McpArgs, config: &ConfigArgs) -> Result<Option<RpcError>> {
     let settings = args.settings.settings(config)?;
     let max_request_bytes = settings.config.mcp_max_request_bytes()?;
     let dispatcher = server_dispatcher(settings, args.book.as_deref(), args.read_only)?;
+    release_when_idle(&dispatcher, args.release_after)?;
     let runtime = tokio::runtime::Runtime::new()?;
     let outcome = runtime.block_on(async {
         tokio::select! {

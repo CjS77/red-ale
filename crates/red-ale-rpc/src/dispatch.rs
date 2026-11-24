@@ -4,6 +4,7 @@
 //! code.
 
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 use red_ale_core::{Book, DomainResult, Env, TimeZone};
 use red_ale_quotes::fetch::Hosts;
@@ -16,6 +17,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::error::{RpcError, codes};
+use crate::idle::IdleReport;
+use crate::methods::book::BookInfo;
 use crate::quote_fetches::{Notifier, QuoteFetches};
 
 /// What a method does to the book: MCP's `readOnlyHint` and `destructiveHint` come from this.
@@ -133,6 +136,13 @@ pub struct Context {
     pub(crate) quote_hosts: Hosts,
     /// The server's proposal IDs, which every session it installs numbers its proposals from.
     proposal_ids: ProposalIds,
+    /// The `book.info` of a book released after an idle period, which the next call that needs a book reopens for
+    /// writing. Only a writable book is released.
+    pub(crate) released: Option<BookInfo>,
+    /// When the last call arrived, or idle release last looked; the idle period counts from here.
+    pub(crate) idle_since: Instant,
+    /// Where idle release says what it did.
+    pub(crate) idle_report: Option<IdleReport>,
 }
 
 impl std::fmt::Debug for Context {
@@ -150,18 +160,19 @@ impl Context {
         self.origin
     }
 
-    /// The open session.
+    /// The open session, reopening a released book first.
     pub fn session(&mut self) -> Result<&mut Session, RpcError> {
+        self.reopen_released()?;
         self.session.as_mut().ok_or_else(|| ServiceError::NoSession.into())
     }
 
-    /// True when a book is open.
+    /// True when a book is open. A released book is not.
     pub fn has_session(&self) -> bool {
         self.session.is_some()
     }
 
-    /// Install a newly opened session, giving it the configured environment and the server's proposal IDs. Fails if
-    /// one is open.
+    /// Install a newly opened session, giving it the configured environment and the server's proposal IDs, in place of
+    /// any released book. Fails if one is open.
     pub fn install(&mut self, mut session: Session) -> Result<&mut Session, RpcError> {
         if let Some(open) = &self.session {
             return Err(ServiceError::AlreadyOpen {
@@ -174,6 +185,7 @@ impl Context {
             session.set_env_boxed(factory());
         }
         self.quote_fetches.clear();
+        self.released = None;
         Ok(self.session.insert(session))
     }
 
@@ -219,8 +231,9 @@ impl Context {
     }
 
     /// Run a read that works with or without a book: `f` gets the open Book and its session's environment, or no Book
-    /// and the environment a new session would get when none is open.
+    /// and the environment a new session would get when none is open. A released book is reopened first.
     pub fn query_any<T>(&mut self, f: impl FnOnce(Option<&Book>, &mut dyn Env) -> Result<T, RpcError>) -> Result<T, RpcError> {
+        self.reopen_released()?;
         match (&mut self.session, &self.env_factory) {
             (Some(s), _) => s.query(|book, env| f(Some(book), env)),
             (None, Some(factory)) => f(None, &mut *factory()),
@@ -268,6 +281,9 @@ impl Dispatcher {
             quote_notifier: None,
             quote_hosts: Hosts::Any,
             proposal_ids: ProposalIds::new(),
+            released: None,
+            idle_since: Instant::now(),
+            idle_report: None,
         };
         Self { ctx, methods }
     }
@@ -318,6 +334,7 @@ impl Dispatcher {
     /// Call a method with by-name params, saying which door the call came through.
     pub fn call_from(&mut self, origin: Origin, name: &str, params: Value) -> Result<Value, RpcError> {
         self.ctx.origin = origin;
+        self.ctx.idle_since = Instant::now();
         self.ctx.settle_quotes();
         let outcome = match (name, self.methods.get(name)) {
             ("api.schema", _) => Ok(self.schema()),

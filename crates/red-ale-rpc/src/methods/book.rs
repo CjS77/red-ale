@@ -154,7 +154,7 @@ pub struct ReplayResult {
 }
 
 /// Why a book is read-only.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ReadOnlyInfo {
     /// `requested`, `unsupported-features`, `unrecognised-content` or `schema-version`.
     pub code: &'static str,
@@ -163,7 +163,7 @@ pub struct ReadOnlyInfo {
 }
 
 /// A `versions` row of an SQLite book: a table, or `Gnucash` and `Gnucash-Resave`, with its version.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionInfo {
     /// The table name.
@@ -173,7 +173,7 @@ pub struct VersionInfo {
 }
 
 /// A Book feature the book declares.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct FeatureInfo {
     /// The name GnuCash stores.
     pub name: String,
@@ -186,7 +186,7 @@ pub struct FeatureInfo {
 }
 
 /// How many of each entity the book holds.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[allow(missing_docs)]
 pub struct Counts {
@@ -206,8 +206,10 @@ pub struct Counts {
 }
 
 /// The result of `book.open`, `book.create` and `book.info`.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+// The published result's shape: each flag is a separate fact a client reads.
+#[allow(clippy::struct_excessive_bools)]
 pub struct BookInfo {
     /// The book's file.
     pub path: String,
@@ -234,6 +236,9 @@ pub struct BookInfo {
     pub features: Vec<FeatureInfo>,
     /// Entity counts.
     pub counts: Counts,
+    /// The book was released after an idle period (`--release-after`): it is closed and its lock is free, and the next
+    /// call that needs a book reopens it. The other fields describe it as it was released.
+    pub released: bool,
 }
 
 /// What `book.save` did.
@@ -311,6 +316,7 @@ pub fn describe(session: &Session) -> BookInfo {
             tax_tables: b.tax_tables.len(),
             bill_terms: b.bill_terms.len(),
         },
+        released: false,
     }
 }
 
@@ -351,7 +357,10 @@ fn create(ctx: &mut Context, p: CreateParams) -> Result<BookInfo, RpcError> {
 }
 
 fn info(ctx: &mut Context, _: NoParams) -> Result<BookInfo, RpcError> {
-    Ok(describe(ctx.session()?))
+    match ctx.released_info() {
+        Some(released) => Ok(released.clone()),
+        None => Ok(describe(ctx.session()?)),
+    }
 }
 
 fn save(ctx: &mut Context, p: SaveParams) -> Result<SaveResult, RpcError> {
@@ -369,6 +378,13 @@ fn save(ctx: &mut Context, p: SaveParams) -> Result<SaveResult, RpcError> {
 }
 
 fn close(ctx: &mut Context, p: CloseParams) -> Result<CloseResult, RpcError> {
+    // A released book was saved and closed at release; closing it only forgets it.
+    if ctx.forget_released() {
+        return Ok(CloseResult {
+            saved: false,
+            discarded: false,
+        });
+    }
     let dirty = ctx.session()?.is_dirty();
     if dirty && !p.save && !p.discard {
         return Err(RpcError::new(

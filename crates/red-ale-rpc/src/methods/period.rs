@@ -78,11 +78,7 @@ impl Current {
 
 fn current(ctx: &mut Context) -> Result<Current, RpcError> {
     let config = ctx.settings.config.load()?;
-    let book_fy = if ctx.has_session() {
-        period::book_fiscal_year_end(ctx.book()?)
-    } else {
-        None
-    };
+    let book_fy = ctx.query_any(|book, _| Ok(book.and_then(period::book_fiscal_year_end)))?;
     Ok(Current {
         period: config.accounting_period()?,
         configured_fy: config.fiscal_year_end()?,
