@@ -89,7 +89,8 @@ to let an idle book go. It is off by default.
 - **An ordinary close and open.** Releasing closes the book as `book.close` does and reopening opens it as
   `book.open` does: the journal ends at release and a new one starts at reopening, and standard error notes each.
   What lives only in the session ends with it: an Import proposal or Since Last Run proposal not yet applied is
-  gone after a release, so apply it before the server goes idle.
+  gone after a release, so apply it before the server goes idle, and
+  [`price.fetchStatus`](method/price.fetchStatus) no longer reports the Quote fetches made before it.
 
 ## Book features
 

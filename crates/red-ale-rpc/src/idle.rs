@@ -95,10 +95,11 @@ impl Context {
         let Some((info, saved)) = self.save_for_release() else { return };
         let path = info.path.clone();
         self.released = Some(info);
-        if let Err(error) = self.take_session().and_then(|s| s.close(false).map_err(RpcError::from)) {
-            self.report(&IdleEvent::CloseFailed { path: path.clone(), error });
-        }
-        self.report(&IdleEvent::Released { path, saved });
+        let closed = self.take_session().and_then(|s| s.close(false).map_err(RpcError::from));
+        self.report(&match closed {
+            Ok(()) => IdleEvent::Released { path, saved },
+            Err(error) => IdleEvent::CloseFailed { path, error },
+        });
     }
 
     /// Save the open, writable book if it is dirty: its `book.info` as released, and whether it was saved. `None` for a
