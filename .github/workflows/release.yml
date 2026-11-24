@@ -194,7 +194,7 @@ jobs:
 
       # The default `docker` builder can't push a multi-platform image. No QEMU is needed: the Dockerfile runs nothing.
       - name: Set up a BuildKit builder
-        run: docker buildx create --use --name red-ale
+        run: docker buildx create --use --name red-ale --driver docker-container
 
       - name: Build and smoke-test the amd64 image
         run: |
@@ -219,7 +219,7 @@ jobs:
             --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
             --metadata-file metadata.json \
             -f docker/Dockerfile context
-          digest=$(jq -r '."containerimage.digest"' metadata.json)
+          digest=$(scripts/image-digest.sh metadata.json)
           {
             echo "name=$image"
             echo "version=$version"
