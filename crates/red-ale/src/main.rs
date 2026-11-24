@@ -57,12 +57,14 @@ enum Command {
     Help(help::HelpArgs),
     /// Register red-ale's MCP server with the agent harnesses installed on this machine, or remove it.
     Setup(setup::SetupArgs),
-    /// Clear the lock a killed red-ale or GnuCash left on a book, or on every book in a folder.
+    /// Clear the lock a killed red-ale or GnuCash left on each book named.
     ///
     /// Only for a caller that knows no program has these books open, such as a supervisor starting up: clearing the
     /// lock of a book GnuCash or red-ale has open lets two programs write it, which can lose data. red-ale never runs
-    /// this on its own. It removes an XML book's .LCK file and an SQLite book's gnclock rows, changes nothing else, and
-    /// prints what it removed.
+    /// this on its own. It removes an XML book's .LCK file. An SQLite book with a lock is first copied to a backup
+    /// beside it, <book>.<YYYYMMDDhhmmss>.gnucash, then its gnclock rows are deleted and a journal a killed save left
+    /// is rolled back; nothing else changes. Every book is tried; it prints what it removed and why any book was
+    /// refused, and fails when any was.
     Unlock(unlock::UnlockArgs),
 }
 

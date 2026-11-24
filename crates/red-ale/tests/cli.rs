@@ -1065,17 +1065,50 @@ fn unlock_prints_what_it_removed_and_succeeds_with_nothing_to_remove() {
     let book = copy(dir.path(), "synthetic/rich.gnucash");
     let lock = format!("{book}.LCK");
     std::fs::write(&lock, b"").unwrap();
-    let removed = run(&["unlock", &dir.path().display().to_string()]);
+    let removed = run(&["unlock", &book]);
     assert!(removed.status.success(), "{removed:?}");
     assert_eq!(String::from_utf8(removed.stdout).unwrap(), format!("removed {lock}\n"));
     let nothing = run(&["unlock", &book]);
     assert!(nothing.status.success(), "{nothing:?}");
     assert_eq!(String::from_utf8(nothing.stdout).unwrap(), "no locks to remove\n");
-    let refused = run(&["unlock", &format!("{book}.missing")]);
+    let refused = run(&["unlock", &dir.path().display().to_string()]);
     assert_eq!(refused.status.code(), Some(1));
     assert!(
-        String::from_utf8(refused.stderr)
-            .unwrap()
-            .contains("is neither a book nor a folder")
+        String::from_utf8(refused.stderr).unwrap().contains("is not a book"),
+        "a folder is refused"
     );
+    let config = run(&["--no-config", "unlock", &book]);
+    assert!(!config.status.success(), "unlock uses no Configuration");
+}
+
+/// One refused book does not stop the others: a good book, a WAL-mode file and a second good book in one run.
+#[test]
+fn unlock_clears_every_book_it_can_and_then_fails_for_the_one_it_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let books: Vec<String> = ["a", "wal", "b"]
+        .iter()
+        .map(|name| {
+            let book = dir.path().join(format!("{name}.gnucash"));
+            std::fs::copy(fixture("synthetic/rich.gnucash"), &book).unwrap();
+            std::fs::write(format!("{}.LCK", book.display()), b"").unwrap();
+            book.display().to_string()
+        })
+        .collect();
+    let mut wal = std::fs::read(fixture("sqlite/synthetic/rich.gnucash")).unwrap();
+    wal[18] = 2;
+    wal[19] = 2;
+    std::fs::write(&books[1], &wal).unwrap();
+    std::fs::remove_file(format!("{}.LCK", books[1])).unwrap();
+    let out = run(&["unlock", &books[0], &books[1], &books[2]]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("removed {}.LCK\nremoved {}.LCK\n", books[0], books[2])
+    );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains(&format!("refused {}", books[1])) && stderr.contains("write-ahead-log"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(&books[1]).unwrap(), wal, "the refused file is untouched");
 }
