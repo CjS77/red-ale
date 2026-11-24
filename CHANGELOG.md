@@ -4,6 +4,15 @@ All notable changes to red-ale are recorded here. The format follows [Keep a Cha
 and red-ale uses [Semantic Versioning](https://semver.org). The JSON-RPC API has its own version (`redAleApi`), which
 `api.schema` reports.
 
+## Unreleased
+
+### Added
+
+- Each release publishes a container image, `ghcr.io/cjs77/red-ale:<version>` for `linux/amd64` and `linux/arm64`,
+  with its digest in the release notes and a provenance attestation. It holds the static binary on a distroless base,
+  runs as a non-root user, and starts `red-ale mcp` under `docker run -i --rm --network none`. The Manual's new
+  Install red-ale guide (`guide/install-red-ale`) covers it and the other ways to install.
+
 ## 0.6.3 - 2026-10-30
 
 `redAleApi` is unchanged at 0.6.0.
