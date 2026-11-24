@@ -1058,3 +1058,20 @@ fn no_config_reads_and_writes_no_file() {
     let both = exec(&["--no-config", "--config", "x.json", "config.get"]);
     assert!(!both.status.success(), "--config and --no-config together are refused");
 }
+
+#[test]
+fn unlock_prints_what_it_removed_and_succeeds_with_nothing_to_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = copy(dir.path(), "synthetic/rich.gnucash");
+    let lock = format!("{book}.LCK");
+    std::fs::write(&lock, b"").unwrap();
+    let removed = run(&["unlock", &dir.path().display().to_string()]);
+    assert!(removed.status.success(), "{removed:?}");
+    assert_eq!(String::from_utf8(removed.stdout).unwrap(), format!("removed {lock}\n"));
+    let nothing = run(&["unlock", &book]);
+    assert!(nothing.status.success(), "{nothing:?}");
+    assert_eq!(String::from_utf8(nothing.stdout).unwrap(), "no locks to remove\n");
+    let refused = run(&["unlock", &format!("{book}.missing")]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8(refused.stderr).unwrap().contains("is neither a book nor a folder"));
+}

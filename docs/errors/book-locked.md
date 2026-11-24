@@ -10,5 +10,9 @@ it (`data.path` is that file); an SQLite book by a row in its `gnclock` table (`
 longer than red-ale's 5 second wait.
 
 **Fix.** Close the other program and call again. Open the book with `readOnly: true` to look at it meanwhile; a
-read-only open takes no lock. Delete a `.LCK` file only if you know the program that made it is gone, as a crash can
-leave one behind, and never while GnuCash is running.
+read-only open takes no lock.
+
+A program that was killed (a crash, a power cut, a stopped container) leaves its lock behind, and every open is refused
+until it is cleared. If you know no program has the book open, clear it with `red-ale unlock <book>`, or
+`red-ale unlock <folder>` for every book in a folder (see [Back up and recover a book](guide/back-up-and-recover)). Never
+clear the lock of a book GnuCash or another red-ale has open: two programs writing one book can lose data.

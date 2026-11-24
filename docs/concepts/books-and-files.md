@@ -55,7 +55,8 @@ One book is open at a time.
 
 - **Locks.** red-ale takes the lock when it opens a book for writing, and always releases it, also on an error. A book
   GnuCash or another red-ale holds is refused with [`book-locked`](error/book-locked); open it read-only to look at it.
-  A crash can leave a `.LCK` file behind: delete it only if you know the program that made it is gone.
+  A crash can leave a lock behind: clear it with `red-ale unlock` only if you know the program that made it is gone
+  (see [Back up and recover a book](guide/back-up-and-recover)).
 - **Backups and the journal.** A save makes its backup first and reads the new file back to check it; a journal is
   started after each save. Backups and old journals are deleted after a retention period, 30 days by default
   (`--retention-days <n>`, or `--keep-backups-forever`, on the command that starts red-ale). `book.save` lists what

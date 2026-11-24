@@ -5,6 +5,7 @@
 mod help;
 mod params;
 mod setup;
+mod unlock;
 
 use std::io::{BufRead, Write};
 use std::net::SocketAddr;
@@ -56,6 +57,13 @@ enum Command {
     Help(help::HelpArgs),
     /// Register red-ale's MCP server with the agent harnesses installed on this machine, or remove it.
     Setup(setup::SetupArgs),
+    /// Clear the lock a killed red-ale or GnuCash left on a book, or on every book in a folder.
+    ///
+    /// Only for a caller that knows no program has these books open, such as a supervisor starting up: clearing the
+    /// lock of a book GnuCash or red-ale has open lets two programs write it, which can lose data. red-ale never runs
+    /// this on its own. It removes an XML book's .LCK file and an SQLite book's gnclock rows, changes nothing else, and
+    /// prints what it removed.
+    Unlock(unlock::UnlockArgs),
 }
 
 #[derive(Debug, Args)]
@@ -373,6 +381,7 @@ fn main() -> ExitCode {
         Command::Methods => methods().map(|()| Ended::Done),
         Command::Schema => print_json(&Dispatcher::new(Settings::default()).schema()).map(|()| Ended::Done),
         Command::Setup(args) => setup::run(&args).map(Ended::Status),
+        Command::Unlock(args) => unlock::run(&args).map(|()| Ended::Done),
         Command::Help(args) => help::run(&args, Cli::command()).map(Ended::Status),
     };
     match outcome {

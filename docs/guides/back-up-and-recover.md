@@ -3,7 +3,7 @@
 id: guide/back-up-and-recover
 title: Back up and recover a book
 summary: Every save backs up the previous file; a .log journal records changes between saves, and book.replayJournal puts them back after a crash.
-related: method/book.save, method/book.info, method/book.replayJournal, error/io-error, error/file-format, concept/books-and-files
+related: method/book.save, method/book.info, method/book.replayJournal, error/io-error, error/file-format, error/book-locked, concept/books-and-files
 from: guide/ch_basics.docbook#basics-backup1
 ---
 red-ale protects your book the way GnuCash does, with two safety nets. Each save first copies the old file to a
@@ -29,6 +29,21 @@ before you save, the journal still has the changes, and you can replay them onto
 
 Replay changes transactions only, not accounts. If a journal record needs an account the book no longer has, the replay
 refuses that record unless you pass `skipInvalid: true`, which skips and lists it.
+
+## A lock left by a crash
+
+A killed program (a crash, a power cut, a stopped container) also leaves its lock behind, and every later open is refused
+with [book-locked](error/book-locked). Clear it from the command line, never through the API:
+
+- `red-ale unlock <book>` clears one book's lock: the `.LCK` file beside an XML book, or the rows of an SQLite book's
+  `gnclock` table. Nothing else in the file changes.
+- `red-ale unlock <folder>` clears the lock of every book directly in the folder: every `.LCK` file, including one
+  whose book was never saved, and the `gnclock` rows of every SQLite file.
+
+It prints each lock it removed, or `no locks to remove`, and exits 0 either way; a path that is neither a book nor a
+folder is refused. **Run it only when you know no program has the book open**, for example when the machine or the
+container that runs red-ale has just started: clearing the lock of a book GnuCash or red-ale has open lets two programs
+write it, and one can overwrite the other's work. red-ale never runs it on its own.
 
 ## Example
 

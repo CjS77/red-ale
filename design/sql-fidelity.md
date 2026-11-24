@@ -553,7 +553,10 @@ lock held; the session goes on.
 work while GnuCash holds the book.
 
 A killed process leaves its row, as a crashed GnuCash does; the error names the holder so the user can clear it
-(GnuCash's "Open Anyway" does).
+(GnuCash's "Open Anyway" does). The command line's `red-ale unlock`, for a caller that knows no program has the book open, is
+red-ale's way to clear it: in one `BEGIN IMMEDIATE` it deletes every `gnclock` row, as "Open Anyway" does, and changes
+nothing else. A book with a hot journal is refused, since opening it for writing would roll the journal back. It is
+never an API method and never runs on its own.
 
 ## 6. Journal and backups
 
