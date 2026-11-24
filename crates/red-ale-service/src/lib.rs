@@ -17,6 +17,7 @@ pub mod replay;
 pub mod reports;
 pub mod session;
 pub mod since_last_run;
+pub mod unlock;
 pub mod zone;
 
 pub use backend::Format;
