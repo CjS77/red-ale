@@ -3,3 +3,4 @@
 *.LNK
 __pycache__/
 /site/
+/.kanban/
