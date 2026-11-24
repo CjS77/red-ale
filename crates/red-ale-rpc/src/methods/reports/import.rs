@@ -179,7 +179,7 @@ pub(super) fn configurations(ctx: &mut Context, p: ImportParams) -> Result<Impor
         imported: Vec::new(),
         skipped: Vec::new(),
     };
-    ctx.query_any(|_, env| {
+    ctx.query_env(|env| {
         let on = On {
             book: None,
             now: env.now(),

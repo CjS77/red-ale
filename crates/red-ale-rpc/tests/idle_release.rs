@@ -152,6 +152,19 @@ fn a_reopen_that_hits_a_lock_answers_book_locked_and_retries() {
 }
 
 #[test]
+fn a_call_that_needs_only_the_environment_does_not_reopen() {
+    let mut s = Server::new();
+    s.idle();
+    let imported =
+        s.d.call("report.importConfigurations", json!({ "text": "", "dryRun": true }))
+            .unwrap();
+    assert_eq!(imported["imported"], json!([]));
+    assert!(!s.lock_file().exists(), "the lock stays free");
+    assert_eq!(s.info()["released"], true);
+    assert!(!s.events().iter().any(|e| e.starts_with("reopened")), "{:?}", s.events());
+}
+
+#[test]
 fn an_explicit_close_forgets_the_released_book() {
     let mut s = Server::new();
     s.idle();

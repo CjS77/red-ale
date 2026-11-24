@@ -234,10 +234,19 @@ impl Context {
     /// and the environment a new session would get when none is open. A released book is reopened first.
     pub fn query_any<T>(&mut self, f: impl FnOnce(Option<&Book>, &mut dyn Env) -> Result<T, RpcError>) -> Result<T, RpcError> {
         self.reopen_released()?;
+        match &mut self.session {
+            Some(s) => s.query(|book, env| f(Some(book), env)),
+            None => self.query_env(|env| f(None, env)),
+        }
+    }
+
+    /// Run a read that needs only the environment: the open session's, or the one a new session would get when none is
+    /// open. A released book stays released, because the call does not need it.
+    pub fn query_env<T>(&mut self, f: impl FnOnce(&mut dyn Env) -> Result<T, RpcError>) -> Result<T, RpcError> {
         match (&mut self.session, &self.env_factory) {
-            (Some(s), _) => s.query(|book, env| f(Some(book), env)),
-            (None, Some(factory)) => f(None, &mut *factory()),
-            (None, None) => f(None, &mut SystemEnv),
+            (Some(s), _) => s.query(|_, env| f(env)),
+            (None, Some(factory)) => f(&mut *factory()),
+            (None, None) => f(&mut SystemEnv),
         }
     }
 

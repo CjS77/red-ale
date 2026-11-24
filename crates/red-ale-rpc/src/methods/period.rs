@@ -184,7 +184,7 @@ pub struct DatesResult {
 /// Today in the local time zone, by the session's clock, or the server's without a book (the environment its sessions
 /// get, which a test fixes).
 fn today(ctx: &mut Context) -> Result<Date, RpcError> {
-    ctx.query_any(|_, env| Ok(env.today()))?
+    ctx.query_env(|env| Ok(env.today()))?
         .ok_or_else(|| RpcError::internal("the clock is out of range"))
 }
 

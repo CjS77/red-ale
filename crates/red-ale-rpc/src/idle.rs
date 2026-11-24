@@ -3,7 +3,8 @@
 //!
 //! The released book is remembered in the [`Context`], beside the session it replaces. Reopening is lazy:
 //! [`Context::session`] and [`Context::query_any`] reopen it, so "a call that needs a book" is exactly a call that asks
-//! for one. Both doors share the dispatcher, so JSON-RPC and MCP behave the same.
+//! for one. A call that needs only the environment uses [`Context::query_env`], which never reopens. Both doors share
+//! the dispatcher, so JSON-RPC and MCP behave the same.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
