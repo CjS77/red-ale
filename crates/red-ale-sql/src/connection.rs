@@ -45,7 +45,7 @@ fn journal_path(path: &Path) -> PathBuf {
 
 /// Refuse a journal with content beside the book: SQLite rolls a hot journal back when the book is next read, which
 /// writes the book. A journal another program is writing right now is refused too; it is gone once that write ends.
-fn check_journal(path: &Path) -> Result<(), SqlError> {
+pub(crate) fn check_journal(path: &Path) -> Result<(), SqlError> {
     let journal = journal_path(path);
     match std::fs::metadata(&journal) {
         Ok(meta) if meta.len() > 0 => Err(SqlError::HotJournal(journal.display().to_string())),

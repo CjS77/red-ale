@@ -205,3 +205,22 @@ pub fn open(path: &Path, owner: &LockOwner, writable: &dyn Fn(&Book, &Findings) 
     };
     Ok((book, opened, findings))
 }
+
+/// Delete every `gnclock` row of the book at `path`, whoever wrote it, and return the holders they named: for a caller
+/// that knows no program has the book open, such as one clearing the lock a killed process left behind. Nothing else
+/// in the file changes. A book with a hot journal is refused, since opening it for writing would roll the journal back
+/// into the book; a book with no rows, or no `gnclock` table, is left untouched.
+pub fn clear_lock(path: &Path) -> Result<Vec<LockOwner>, SqlError> {
+    connection::check_journal(path)?;
+    let mut conn = connection::open_read_write(path)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(SqlError::from_write)?;
+    let holders = lock::clear(&tx)?;
+    if holders.is_empty() {
+        tx.rollback().map_err(SqlError::from_sqlite)?;
+    } else {
+        tx.commit().map_err(SqlError::from_write)?;
+    }
+    Ok(holders)
+}

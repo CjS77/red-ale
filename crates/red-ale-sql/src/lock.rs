@@ -2,9 +2,10 @@
 //! (`5.17:libgnucash/backend/dbi/gnc-dbisqlconnection.cpp:101-227`; `design/sql-fidelity.md` §5).
 //!
 //! red-ale checks for a row and inserts its own in the transaction that reads the book, never creates the table, and
-//! deletes only its own row, where GnuCash deletes every row once it finds its own.
+//! deletes only its own row, where GnuCash deletes every row once it finds its own. Only [`clear`], for a caller that
+//! knows no program has the book open, deletes rows it did not insert.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::error::SqlError;
 
@@ -59,14 +60,33 @@ pub(crate) fn check_free(conn: &Connection) -> Result<(), SqlError> {
         return Ok(());
     }
     let holder = conn
-        .query_row("SELECT Hostname, PID FROM gnclock ORDER BY rowid LIMIT 1", [], |r| {
-            Ok(LockOwner {
-                hostname: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                pid: r.get::<_, Option<i64>>(1)?.unwrap_or_default(),
-            })
-        })
+        .query_row("SELECT Hostname, PID FROM gnclock ORDER BY rowid LIMIT 1", [], owner_of)
         .optional()?;
     holder.map_or(Ok(()), |holder| Err(SqlError::Locked(holder)))
+}
+
+/// The holder a `gnclock` row names: its `Hostname` and `PID` columns, either of which GnuCash's schema lets be NULL.
+fn owner_of(r: &Row<'_>) -> rusqlite::Result<LockOwner> {
+    Ok(LockOwner {
+        hostname: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+        pid: r.get::<_, Option<i64>>(1)?.unwrap_or_default(),
+    })
+}
+
+/// Delete every `gnclock` row, inside the caller's `BEGIN IMMEDIATE`, and return the holders they named. A book with
+/// no `gnclock` table has no lock to clear; the table itself is never dropped or created.
+pub(crate) fn clear(conn: &Connection) -> Result<Vec<LockOwner>, SqlError> {
+    if !has_table(conn)? {
+        return Ok(Vec::new());
+    }
+    let holders = conn
+        .prepare("SELECT Hostname, PID FROM gnclock ORDER BY rowid")?
+        .query_map([], owner_of)?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !holders.is_empty() {
+        conn.execute("DELETE FROM gnclock", []).map_err(SqlError::from_write)?;
+    }
+    Ok(holders)
 }
 
 /// Insert `owner`'s row, inside the caller's transaction. Binding the host name, where GnuCash splices it into the SQL
