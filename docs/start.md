@@ -10,7 +10,8 @@ or SQLite, so a book red-ale has edited opens in GnuCash with nothing lost, and 
 does is a JSON-RPC method, reached through three doors that run the same code:
 
 - **JSON-RPC 2.0** over HTTP, from `red-ale serve`;
-- **MCP**, from `red-ale mcp`: every method is a tool of the same name, for AI agents;
+- **MCP**, from `red-ale mcp`: every method is a tool of the same name, for AI agents. A server that runs for days
+  can save and release an idle book with `--release-after` (see [Books and files](concept/books-and-files));
 - **the CLI**: `red-ale exec --book <file> <method> '<params>'` runs one method on a book and saves it.
 
 ## Opening a book

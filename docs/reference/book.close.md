@@ -7,6 +7,9 @@ Closes the open book and releases its lock, so another program (or another [book
 it. If the book has unsaved changes the call is refused with [unsaved-changes](error/unsaved-changes) and the book
 stays open; pass `save: true` to write them first or `discard: true` to drop them.
 
+After an idle release (`--release-after`; see [Books and files](concept/books-and-files)) the book is already saved
+and closed: `book.close` forgets it, so no later call reopens it, and answers `saved` and `discarded` false.
+
 Not to be confused with [book.closeBooks](method/book.closeBooks), which is GnuCash's Close Book: it zeroes income
 and expense into equity and leaves the book open.
 

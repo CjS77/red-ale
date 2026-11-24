@@ -34,6 +34,10 @@ It uses [`rmcp`](https://crates.io/crates/rmcp), the official Rust SDK (Apache-2
   any open Book **without saving**, exactly as `red-ale serve` does: the lock is released and unsaved changes stay in
   the `.log` journal, where `book.replayJournal` can recover them. Agents save with `book.save` or
   `book.close {"save": true}`.
+- **Idle release.** With `--release-after <duration>`, a writable Book idle for that long is saved if dirty, closed
+  and remembered, and the next call that needs a Book reopens it (`crates/red-ale-rpc/src/idle.rs`; the Manual's
+  `concept/books-and-files`). It lives in the dispatcher, so `red-ale serve` takes the same option and behaves the
+  same.
 
 ## Options
 
@@ -48,6 +52,7 @@ It uses [`rmcp`](https://crates.io/crates/rmcp), the official Rust SDK (Apache-2
 | `--config <file>`        | red-ale's Configuration file; without it, the default Configuration file.  |
 | `--no-config`            | Keep the Configuration in memory: no file is read or written.              |
 | `--tool-descriptions <d>`| `full` (the default) or `short`: how much each tool's description says (below). |
+| `--release-after <d>`    | Save and release an idle Book after this long (`90s`, `10m`, `2h`); off by default. |
 
 A client configuration, for example:
 

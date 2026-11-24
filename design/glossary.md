@@ -15,6 +15,7 @@ Code names are given in `code font` when they differ from the term.
 | **Backend** | The anti-corruption layer that translates one file format to and from the core model (`red-ale-xml`; `red-ale-sql` from v0.4). |
 | **Session** | An open Book file: the Book, its lock, its journal and whether it is read-only. Opened, edited, saved and closed through the API. |
 | **Lock** | The `<file>.LCK` marker that stops two programs writing one Book file. A Session either holds the lock or is read-only. |
+| **Idle release** | What a server started with `--release-after <duration>` does to a writable Session no call has used for that long: saves it if dirty, closes it and remembers the Book file as the *released book*, which the next call that needs a Book reopens. **⚠** Not `book.close`, which forgets the Book; and not GnuCash's autosave, which saves the open file and keeps it open, lock and all (`5.17:gnucash/gnome-utils/gnc-autosave.c:216`). |
 | **Read-only session** | A Session that never takes the lock and refuses every mutation. Carries the *reason* it is read-only. |
 | **Read-only trigger** | A property of a Book that makes red-ale open it read-only: an unknown Book feature. (Trading accounts, the num field source and an auto read-only threshold were triggers in v0.1.) |
 | **Book feature** | A string in the Book's `features` slot naming a capability the Book relies on, so that programs lacking it refuse to edit the Book. **⚠** Not a red-ale "feature" in the `features.md` sense; say *Book feature* for this. |

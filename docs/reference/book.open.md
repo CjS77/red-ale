@@ -15,7 +15,7 @@ instance a Book feature red-ale does not implement. Read-only books are never lo
 
 ```example fixture=reports/test-data book=closed
 {"method": "book.open", "params": {"path": "book.gnucash"}}
-{"result": {"path": "…", "guid": "…", "rootAccount": "…", "readOnly": false, "readOnlyReasons": [], "dirty": false, "compressed": "…", "format": "xml", "journal": "…", "features": "…", "counts": "…"}}
+{"result": {"path": "…", "guid": "…", "rootAccount": "…", "readOnly": false, "readOnlyReasons": [], "dirty": false, "compressed": "…", "format": "xml", "journal": "…", "features": "…", "counts": "…", "released": false}}
 ```
 
 Opening it read-only leaves it free for GnuCash:
