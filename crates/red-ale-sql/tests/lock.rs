@@ -92,7 +92,8 @@ fn clearing_the_lock_deletes_every_gnclock_row_and_nothing_else() {
     let (_dir, path) = copy("synthetic/rich.gnucash");
     let before = dump(&path);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute("INSERT INTO gnclock VALUES ('otherhost', 99), ('beast', 7)", []).unwrap();
+    conn.execute("INSERT INTO gnclock VALUES ('otherhost', 99), ('beast', 7)", [])
+        .unwrap();
     drop(conn);
     let holders = clear_lock(&path).unwrap();
     assert_eq!(holders, [LockOwner::new("otherhost", 99), LockOwner::new("beast", 7)]);

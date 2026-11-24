@@ -75,7 +75,9 @@ enum Kind {
 pub fn clear(path: &Path, cleared: &mut dyn FnMut(&Cleared)) -> Result<(), UnlockError> {
     let mut report = |lock: Option<Cleared>| lock.iter().for_each(&mut *cleared);
     if path.is_dir() {
-        folder_files(path)?.iter().try_for_each(|file| clear_in_folder(file).map(&mut report))
+        folder_files(path)?
+            .iter()
+            .try_for_each(|file| clear_in_folder(file).map(&mut report))
     } else {
         clear_book(path).map(report)
     }

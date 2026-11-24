@@ -69,12 +69,19 @@ fn rows(book: &Path) -> Vec<(String, Vec<Value>)> {
     let master = all("SELECT * FROM sqlite_master ORDER BY rowid", "sqlite_master");
     master
         .into_iter()
-        .chain(tables.iter().flat_map(|t| all(&format!("SELECT rowid, * FROM \"{t}\" ORDER BY rowid"), t)))
+        .chain(
+            tables
+                .iter()
+                .flat_map(|t| all(&format!("SELECT rowid, * FROM \"{t}\" ORDER BY rowid"), t)),
+        )
         .collect()
 }
 
 fn opens(book: &Path) {
-    Session::open(&book.display().to_string(), false, Settings::default()).unwrap().close(false).unwrap();
+    Session::open(&book.display().to_string(), false, Settings::default())
+        .unwrap()
+        .close(false)
+        .unwrap();
 }
 
 #[test]
@@ -108,7 +115,11 @@ fn a_folder_has_every_kind_of_lock_cleared() {
     std::fs::write(dir.path().join("notes.txt"), b"not a book").unwrap();
     assert_eq!(
         cleared(dir.path()).unwrap(),
-        [Cleared::LockFile(lock(&xml)), rows_of(&sqlite, "gone"), Cleared::LockFile(lock(&unsaved))]
+        [
+            Cleared::LockFile(lock(&xml)),
+            rows_of(&sqlite, "gone"),
+            Cleared::LockFile(lock(&unsaved))
+        ]
     );
     opens(&xml);
     opens(&sqlite);

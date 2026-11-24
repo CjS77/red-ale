@@ -1073,5 +1073,9 @@ fn unlock_prints_what_it_removed_and_succeeds_with_nothing_to_remove() {
     assert_eq!(String::from_utf8(nothing.stdout).unwrap(), "no locks to remove\n");
     let refused = run(&["unlock", &format!("{book}.missing")]);
     assert_eq!(refused.status.code(), Some(1));
-    assert!(String::from_utf8(refused.stderr).unwrap().contains("is neither a book nor a folder"));
+    assert!(
+        String::from_utf8(refused.stderr)
+            .unwrap()
+            .contains("is neither a book nor a folder")
+    );
 }
