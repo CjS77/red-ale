@@ -4,6 +4,14 @@ All notable changes to red-ale are recorded here. The format follows [Keep a Cha
 and red-ale uses [Semantic Versioning](https://semver.org). The JSON-RPC API has its own version (`redAleApi`), which
 `api.schema` reports.
 
+## 0.8.0 - 2026-11-24
+
+`redAleApi` is unchanged at 0.7.0.
+
+The program is the same as 0.7.0. The only change since then is a release checklist for maintainers, which checks
+dependencies, formatting and lints, works out `redAleApi` from the previous release's schema, and keeps both
+lockfiles, the README, the Manual's History and this changelog in step with the version.
+
 ## 0.7.0 - 2026-11-24
 
 `redAleApi` is 0.7.0, additive over 0.6.0: `book.info` gains a `released` result field.

@@ -1066,7 +1066,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "red-ale-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "indexmap",
@@ -1093,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-import"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "icu_normalizer",
  "red-ale-core",
@@ -1105,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-locale"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-quotes"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "http-body-util",
  "hyper",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-report"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "num-bigint",
@@ -1154,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-service"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-sql"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "red-ale-core",
@@ -1181,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "red-ale-xml"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "flate2",
  "indexmap",
